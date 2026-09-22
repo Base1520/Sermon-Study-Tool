@@ -28,6 +28,16 @@ function firstOverlap(rects) {
   }
   return null
 }
+function firstGutterViolation(rects, gutter = DESK_GUTTER) {
+  for (let i = 0; i < rects.length; i += 1) {
+    for (let j = i + 1; j < rects.length; j += 1) {
+      const a = rects[i], b = rects[j]
+      if (a.x < b.x + b.width + gutter && b.x < a.x + a.width + gutter &&
+          a.y < b.y + b.height + gutter && b.y < a.y + a.height + gutter) return `#${i} and #${j}`
+    }
+  }
+  return null
+}
 
 // The real opening desk: the seven core tiles the iPad seeds, at their real sizes.
 const CORE = [
@@ -63,6 +73,7 @@ for (let i = 0; i < 12; i += 1) {
   desk.push({ ...spot, ...size })
 }
 ok('adding twelve tiles one at a time never stacks them', firstOverlap(desk) === null, firstOverlap(desk) || '')
+ok('added tiles keep the required gutter', firstGutterViolation(desk) === null, firstGutterViolation(desk) || '')
 ok('added tiles stay within the desk row width',
   desk.every((r) => r.x + r.width <= DESK_MARGIN + DESK_ROW_WIDTH))
 
@@ -77,9 +88,11 @@ ok('eight identical cards do not resolve to one coordinate', firstOverlap(same) 
 ok('...and they are actually at eight distinct positions',
   new Set(same.map((r) => `${r.x}:${r.y}`)).size === 8)
 
-// Determinism — "CLEAN UP" has to mean something.
-ok('the same desk arranges the same way every time',
-  JSON.stringify(packDeskTiles(CORE)) === JSON.stringify(packDeskTiles(CORE)))
+// Placement must depend on geometry, not the iteration order of occupied tiles.
+const incoming = { width: 520, height: 340 }
+ok('the same occupied geometry produces the same next slot in either order',
+  JSON.stringify(nextFreeDeskSlot(desk, incoming)) ===
+    JSON.stringify(nextFreeDeskSlot([...desk].reverse(), incoming)))
 
 // A tile too wide for the row still gets placed rather than dropped.
 const huge = place([{ width: DESK_ROW_WIDTH + 800, height: 300 }, { width: 400, height: 300 }])

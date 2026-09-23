@@ -290,14 +290,52 @@ function expectDirectAuthorityFailure(
 
   const result = runDirectReadinessWithSources(sources)
   const output = `${result.stdout || ''}\n${result.stderr || ''}`
+  // The tamper must add exactly ONE failure to the untampered baseline, and it
+  // must be the expected one. This used to assert an absolute summary
+  // ('178 passed · 1 warnings · 4 failed'), so any unrelated change to the
+  // canonical records moved the count and every tamper case reported
+  // "unexpected result" whether or not the gate caught the tamper — twenty
+  // anti-tamper checks that could no longer tell a caught tamper from a missed
+  // one. Measuring against the live baseline keeps them discriminating. It is
+  // also stricter: the expected failure must not already be failing.
+  const summary = readinessSummary(output)
+  const baseline = untamperedBaseline()
   if (result.status !== 1 ||
       !output.includes(`FAIL  ${expectedFailure}`) ||
-      !output.includes('178 passed · 1 warnings · 4 failed')) {
+      baseline.failures.has(expectedFailure) ||
+      !summary ||
+      summary.failed !== baseline.summary.failed + 1 ||
+      summary.passed !== baseline.summary.passed - 1 ||
+      summary.warnings !== baseline.summary.warnings) {
     throw new Error(`${name}: unexpected result ${JSON.stringify({
       status: result.status,
+      expected: `${baseline.summary.passed - 1} passed · ${baseline.summary.warnings} warnings · ${baseline.summary.failed + 1} failed, adding "${expectedFailure}"`,
+      baselineAlreadyFailing: baseline.failures.has(expectedFailure),
       output: output.trim(),
     })}`)
   }
+}
+
+function readinessSummary(output) {
+  const match = String(output).match(/(\d+) passed · (\d+) warnings? · (\d+) failed/)
+  return match ? { passed: Number(match[1]), warnings: Number(match[2]), failed: Number(match[3]) } : null
+}
+
+let cachedBaseline = null
+function untamperedBaseline() {
+  if (cachedBaseline) return cachedBaseline
+  const result = runDirectReadinessWithSources({
+    checklist: canonical.checklist,
+    ledger: canonical.ledger,
+    applePacket: canonical.applePacket,
+    screenshots: canonical.screenshots,
+  })
+  const output = `${result.stdout || ''}\n${result.stderr || ''}`
+  const summary = readinessSummary(output)
+  if (!summary) throw new Error(`untampered readiness run printed no summary: ${output.trim().slice(-400)}`)
+  const failures = new Set([...output.matchAll(/^FAIL  (.+)$/gm)].map((m) => m[1].trim()))
+  cachedBaseline = { summary, failures }
+  return cachedBaseline
 }
 
 const applePacketInput = readConsolePacketInput({

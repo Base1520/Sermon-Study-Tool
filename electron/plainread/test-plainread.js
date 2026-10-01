@@ -890,7 +890,7 @@ async function main() {
     assert.strictEqual(calls.length, 2, 'one sample, one retry, no loop')
     assert.match(calls[1].messages[0].content, /previous attempt was rejected/)
     assert.match(calls[1].messages[0].content, /PREVIOUS REJECTED OBJECT/)
-    assert.match(calls[1].messages[0].content, /"restraint": \[/)
+    assert.match(calls[1].messages[0].content, /"restraint":\s*\[/)
   })
 
   await test('the last retry repairs only a known mixed-audience flattening', async () => {

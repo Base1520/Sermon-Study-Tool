@@ -1,3 +1,4 @@
+import { friendlyApiErrorText } from '../lib/apiErrors'
 import { useState, useEffect } from 'react'
 import { motion, AnimatePresence } from 'motion/react'
 import { BASE, FONT } from '../theme'
@@ -42,6 +43,7 @@ export function SeriesPanel({ isOpen, onClose, currentAnalysis, apiKey }: Props)
   const [newName, setNewName] = useState('')
   const [newDesc, setNewDesc] = useState('')
   const [synthesis, setSynthesis] = useState<Synthesis | null>(null)
+  const [synthesisError, setSynthesisError] = useState<string | null>(null)
   const [synthesizing, setSynthesizing] = useState(false)
   const [addingTo, setAddingTo] = useState<string | null>(null)
 
@@ -91,12 +93,13 @@ export function SeriesPanel({ isOpen, onClose, currentAnalysis, apiKey }: Props)
 
   async function synthesize() {
     if (!selected || selected.passages.length < 2) return
+    setSynthesisError(null)
     setSynthesizing(true)
     setSynthesis(null)
     try {
       const result = await (window as any).electronAPI.seriesSynthesize({ series: selected, apiKey })
       setSynthesis(result)
-    } catch { /* silent */ }
+    } catch (e) { setSynthesisError(friendlyApiErrorText(e)) }
     setSynthesizing(false)
   }
 
@@ -305,6 +308,7 @@ export function SeriesPanel({ isOpen, onClose, currentAnalysis, apiKey }: Props)
                 </div>
               )}
 
+              {synthesisError && <div role="alert">{synthesisError}<button onClick={synthesize} disabled={synthesizing}>Retry</button></div>}
               {/* Synthesis output */}
               {synthesis && (
                 <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>

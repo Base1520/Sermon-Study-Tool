@@ -9,7 +9,7 @@
 # Copying the engine into server/ instead would create a second copy that drifts
 # from the first, which is exactly the failure that produced the dead ASV button.
 
-FROM node:20-slim
+FROM node:22-slim
 
 WORKDIR /app
 
@@ -25,6 +25,8 @@ RUN cd server && npm ci --omit=dev
 # root, so this image must be built with the repo root as its context.
 COPY server ./server
 COPY electron/plainread ./electron/plainread
+COPY electron/groupguide ./electron/groupguide
+COPY electron/commentary-contract.js ./electron/commentary-contract.js
 COPY resources/theology-retrieval ./resources/theology-retrieval
 
 # engine.js resolves the engine as path.join(__dirname, '../../electron/plainread'),

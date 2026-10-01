@@ -1,3 +1,4 @@
+import { HelpVideo } from './HelpVideo'
 import { useState, useMemo, useRef, useEffect, useLayoutEffect, lazy, Suspense } from 'react'
 import type { ReactNode } from 'react'
 import { motion, AnimatePresence } from 'motion/react'
@@ -1052,7 +1053,7 @@ function ErrorNotice({
             background: `${BASE.gold}10`, border: `1px solid ${BASE.borderGold}`,
             color: BASE.gold, padding: '6px 20px', cursor: 'pointer',
             fontFamily: 'JetBrains Mono', fontSize: 8, letterSpacing: '0.12em',
-          }}>[ CHECK API SETTINGS ]</button>
+          }}>[ ACCOUNT & SETTINGS ]</button>
         )}
       </div>
     </div>
@@ -1368,7 +1369,7 @@ export function PlainReadDocument({
           fontFamily: 'JetBrains Mono', fontSize: 7, letterSpacing: '0.24em',
           color: BASE.gold, opacity: 0.8, marginBottom: 8,
         }}>
-          PLAIN READ
+          PLAIN READ <HelpVideo feature="plain-reading" />
         </div>
         <div style={{
           fontFamily: 'Crimson Pro, serif', fontSize: 34, color: BASE.bone,

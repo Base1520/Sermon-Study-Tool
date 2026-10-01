@@ -1,3 +1,6 @@
+import { isNewTestament } from '../../electron/plainread/bible-reference.mjs'
+export { isNewTestament }
+
 /**
  * translations.ts — the one list of Bible translations the app offers.
  *
@@ -22,13 +25,14 @@ export interface Translation {
   label: string
   /** ESV needs a user-supplied key; the public-domain texts need nothing. */
   requiresKey: boolean
+  ntOnly?: boolean
 }
 
 export const TRANSLATIONS: Translation[] = [
   { id: 'esv',   label: 'ESV', requiresKey: true  },
   { id: 'kjv',   label: 'KJV', requiresKey: false },
   { id: 'asv',   label: 'ASV', requiresKey: false },
-  { id: 'ylt',   label: 'YLT', requiresKey: false },
+  { id: 'ylt',   label: 'YLT', requiresKey: false, ntOnly: true },
   { id: 'darby', label: 'DBY', requiresKey: false },
 ]
 
@@ -40,3 +44,11 @@ export const TRANSLATIONS: Translation[] = [
  * Asserted by test-translations.js so a new entry cannot be added blind.
  */
 export const SERVED_IDS = ['esv', 'kjv', 'asv', 'ylt', 'darby', 'web', 'bbe'] as const
+
+// Unknown/ambiguous references are unavailable for an NT-only translation.
+export function availableTranslation(id: string, reference: string): string {
+  return id === 'ylt' && !isNewTestament(reference) ? 'darby' : id
+}
+export function parallelDefaults(reference: string, esvKey?: string): string[] {
+  return (esvKey ? ['esv', 'kjv', 'ylt'] : ['kjv', 'ylt', 'asv']).map(id => availableTranslation(id, reference))
+}

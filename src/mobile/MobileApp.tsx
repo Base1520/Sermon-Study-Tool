@@ -1,3 +1,5 @@
+import { HelpVideo } from '../components/HelpVideo'
+import { availableTranslation, isNewTestament } from '../lib/translations'
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { App as CapacitorApp } from '@capacitor/app'
 import { Capacitor } from '@capacitor/core'
@@ -108,11 +110,11 @@ type ArchiveNotice = {
 
 const MOBILE_FULL_RELEASE = import.meta.env.VITE_OPERATOR_RELEASE_STAGE === 'full'
 const MOBILE_ESV_LICENSED = MOBILE_FULL_RELEASE && import.meta.env.VITE_ESV_MOBILE_LICENSED === 'true'
-const TRANSLATIONS = [
+const TRANSLATIONS: { id: string; label: string; ntOnly?: boolean }[] = [
   { id: 'kjv', label: 'KJV' },
   { id: 'asv', label: 'ASV' },
   { id: 'web', label: 'WEB' },
-  { id: 'ylt', label: 'YLT' },
+  { id: 'ylt', label: 'YLT (NT)', ntOnly: true },
   ...(MOBILE_ESV_LICENSED ? [{ id: 'esv', label: 'ESV' }] : []),
 ]
 const PLAN_USAGE: Record<string, number> = {
@@ -384,6 +386,7 @@ function AskSheet({
         <div className="mobile-sheet-handle" />
         <div className="mobile-sheet-title"><div><span>ASK THE OPERATOR</span><strong>{analysis.reference}</strong></div><button onClick={onClose}>×</button></div>
         {!messages.length && <div className="mobile-starters">{starters.map((starter) => <button key={starter} onClick={() => ask(starter)}>{starter}</button>)}</div>}
+        <HelpVideo feature="ask" />
         <div className="mobile-chat">
           {messages.map((message, index) => <div key={`${message.role}-${index}`} className={`mobile-message ${message.role}`}><p>{message.content}</p>{message.role === 'assistant' && <ReportAiOutput studyId={studyId} surface="ask" content={message.content} />}</div>)}
           {busy && <div className="mobile-message assistant">Working from the text…</div>}
@@ -427,6 +430,10 @@ export default function MobileApp() {
   const [accountCode, setAccountCode] = useState('')
   const [accountCodeType, setAccountCodeType] = useState<'link' | 'access'>('link')
   const [accountBusy, setAccountBusy] = useState(false)
+
+  // YLT is New Testament-only. A reference edit or a reopened study must not
+  // leave a now-disabled YLT button active and send an impossible OT request.
+
   const [accountNote, setAccountNote] = useState<string | null>(null)
   /* THE PAYWALL IS THE ONE SCREEN WHERE MONEY CHANGES HANDS, AND IT USED TO BE BLANK.
      The server answers a spent allowance with a complete offer — headline, body,
@@ -781,18 +788,20 @@ export default function MobileApp() {
       let target = passage
       const requestedReference = (referenceOverride || reference).trim()
       if (!requestedReference) return
+      const selectedTranslation = availableTranslation(translation, requestedReference)
+      setTranslation(selectedTranslation)
       const requestKind = tablet ? 'guided' : 'quick'
-      const requestKey = `${requestKind}|${requestedReference.toLowerCase()}|${translation}`
+      const requestKey = `${requestKind}|${requestedReference.toLowerCase()}|${selectedTranslation}`
       if (!studyRequest.current || studyRequest.current.key !== requestKey) {
         studyRequest.current = {
           key: requestKey,
           ...await openPendingModelRequest(`${requestKind}-study`, requestKey),
         }
       }
-      if (!target || target.reference.toLowerCase() !== requestedReference.toLowerCase() || target.translation !== translation) {
+      if (!target || target.reference.toLowerCase() !== requestedReference.toLowerCase() || target.translation !== selectedTranslation) {
         target = null
         setPassage(null)
-        void fetchPassage(requestedReference, translation).then((loaded) => {
+        void fetchPassage(requestedReference, selectedTranslation).then((loaded) => {
           if (studyRequest.current?.key !== requestKey) return
           setPassage(loaded)
           setReference(loaded.reference)
@@ -813,8 +822,8 @@ export default function MobileApp() {
       studyAbort.current = controller
       setRunState(tablet ? 'guided-study' : 'quick-study')
       const result = tablet
-        ? await runGuidedStudy(requestedReference, translation, requestId, controller.signal)
-        : await runQuickStudy(requestedReference, translation, requestId, controller.signal)
+        ? await runGuidedStudy(requestedReference, selectedTranslation, requestId, controller.signal)
+        : await runQuickStudy(requestedReference, selectedTranslation, requestId, controller.signal)
       if (controller.signal.aborted || studyRequest.current?.id !== requestId) return
       target = result.passage
       studyRequest.current.clear()
@@ -1566,7 +1575,7 @@ export default function MobileApp() {
                 setReference(event.target.value)
                 if (passage && event.target.value.trim().toLowerCase() !== passage.reference.toLowerCase()) setPassage(null)
               }} placeholder="Romans 8:1–11" autoCapitalize="words" autoCorrect="off" />
-              <div className="mobile-translation-row">{TRANSLATIONS.map((item) => <button key={item.id} className={translation === item.id ? 'active' : ''} onClick={() => {
+              <div className="mobile-translation-row">{TRANSLATIONS.map((item) => <button key={item.id} disabled={item.ntOnly && !isNewTestament(reference)} title={item.ntOnly ? 'New Testament only' : item.label} className={translation === item.id ? 'active' : ''} onClick={() => {
                 studyRequest.current = null
                 setTranslation(item.id)
                 if (passage?.translation !== item.id) setPassage(null)
@@ -1592,6 +1601,7 @@ export default function MobileApp() {
 
         {tab === 'study' && activeReading && (
           <section className={`mobile-reader-stage ${tablet && tabletMode === 'sermon' ? 'sermon-side-open' : ''}`}>
+            <HelpVideo feature="plain-reading" />
             <div className="mobile-reader-toolbar">
               <button onClick={() => {
                 cancelStudyRun()
@@ -1892,6 +1902,7 @@ export default function MobileApp() {
               <button onClick={() => { void openExternal(TERMS_URL) }}>TERMS OF USE <b>↗</b></button>
               <button onClick={() => { void openExternal(DELETE_INFO_URL) }}>ACCOUNT DELETION <b>↗</b></button>
               <button onClick={() => { void openExternal(SUPPORT_URL) }}>CONTACT SUPPORT <b>↗</b></button>
+              <HelpVideo tour />
             </div>
 
             {linkedAccount && <div className="mobile-account-card mobile-danger-card">

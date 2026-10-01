@@ -286,6 +286,8 @@ CREATE TABLE IF NOT EXISTS ask_reservation (
 ALTER TABLE ask_reservation ADD COLUMN IF NOT EXISTS accounting_uncertain boolean NOT NULL DEFAULT false;
 ALTER TABLE ask_reservation ADD COLUMN IF NOT EXISTS request_hash text;
 ALTER TABLE ask_reservation ADD COLUMN IF NOT EXISTS response jsonb;
+-- Existing Ask/Scholar reservations retain their shared daily bucket.
+ALTER TABLE ask_reservation ADD COLUMN IF NOT EXISTS daily_bucket text NOT NULL DEFAULT 'ask';
 CREATE INDEX IF NOT EXISTS ask_reservation_account_idx ON ask_reservation(account_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS ask_reservation_install_idx ON ask_reservation(install_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS ask_reservation_held_idx ON ask_reservation(state, updated_at);
@@ -304,6 +306,9 @@ CREATE TABLE IF NOT EXISTS model_admission (
 ALTER TABLE model_admission
   ADD COLUMN IF NOT EXISTS provider_slots integer NOT NULL DEFAULT 1
     CHECK (provider_slots BETWEEN 1 AND 3);
+ALTER TABLE model_admission DROP CONSTRAINT IF EXISTS model_admission_route_check;
+ALTER TABLE model_admission ADD CONSTRAINT model_admission_route_check
+  CHECK (route IN ('analyze', 'quick-study', 'guided-study', 'read', 'ask', 'sermon-assist', 'hosted-tool'));
 CREATE INDEX IF NOT EXISTS model_admission_account_idx ON model_admission(account_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS model_admission_install_idx ON model_admission(install_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS model_admission_active_idx ON model_admission(state, updated_at);

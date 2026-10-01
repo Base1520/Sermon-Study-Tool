@@ -102,7 +102,7 @@ export function WordStudyDrawer({ study, loading, error, onClose, onOpenSettings
                       fontSize: 10,
                       letterSpacing: '0.08em',
                     }}>
-                      CHECK API SETTINGS
+                      ACCOUNT & SETTINGS
                     </button>
                   )}
                 </div>

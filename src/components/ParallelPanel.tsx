@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react'
-import { TRANSLATIONS } from '../lib/translations'
+import { TRANSLATIONS, availableTranslation, isNewTestament, parallelDefaults } from '../lib/translations'
 
 
 const GOLD    = '#D8B33F'
@@ -32,11 +32,10 @@ function parseVerses(text: string): { num: string; content: string }[] {
 }
 
 export function ParallelPanel({ reference, esvKey }: Props) {
-  const defaultCols = esvKey
-    ? ['esv', 'kjv', 'ylt']
-    : ['kjv', 'ylt', 'asv']
+  const defaultCols = parallelDefaults(reference, esvKey)
 
   const [selected, setSelected]   = useState<string[]>(defaultCols)
+  const effectiveSelected = [...new Set(selected.map(id => availableTranslation(id, reference)))]
   const [columns, setColumns]     = useState<Record<string, ColumnData>>({})
 
   const fetchTranslation = useCallback(async (id: string) => {
@@ -66,7 +65,7 @@ export function ParallelPanel({ reference, esvKey }: Props) {
   // Fetch all selected columns when reference or selection changes
   useEffect(() => {
     if (!reference?.trim()) return
-    for (const id of selected) {
+    for (const id of effectiveSelected) {
       fetchTranslation(id)
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -74,12 +73,13 @@ export function ParallelPanel({ reference, esvKey }: Props) {
 
   function toggleTranslation(id: string) {
     const t = TRANSLATIONS.find(x => x.id === id)!
-    if (t.requiresKey && !esvKey) return
-    setSelected(prev =>
-      prev.includes(id)
-        ? prev.length > 1 ? prev.filter(x => x !== id) : prev
-        : [...prev, id].slice(0, 4)
-    )
+    if ((t.requiresKey && !esvKey) || (t.ntOnly && !isNewTestament(reference))) return
+    setSelected(prev => {
+      const available = [...new Set(prev.map(value => availableTranslation(value, reference)))]
+      return available.includes(id)
+        ? available.length > 1 ? available.filter(value => value !== id) : available
+        : [...available, id].slice(0, 4)
+    })
   }
 
   return (
@@ -98,12 +98,14 @@ export function ParallelPanel({ reference, esvKey }: Props) {
         flexShrink: 0, background: `${CARD_BG}`,
       }}>
         {TRANSLATIONS.map(t => {
-          const locked  = t.requiresKey && !esvKey
-          const active  = selected.includes(t.id)
+          const unavailable = t.ntOnly && !isNewTestament(reference)
+          const locked = (t.requiresKey && !esvKey) || unavailable
+          const active  = effectiveSelected.includes(t.id)
           return (
             <button key={t.id}
               onClick={() => toggleTranslation(t.id)}
-              title={locked ? 'Add ESV key in Settings to unlock' : t.label}
+              disabled={locked}
+              title={unavailable ? 'YLT is available for the New Testament only' : locked ? 'Add ESV key in Settings to unlock' : t.label}
               style={{
                 fontSize: 7, letterSpacing: '0.1em', padding: '2px 8px',
                 background: active ? `${GOLD}18` : 'transparent',
@@ -113,7 +115,7 @@ export function ParallelPanel({ reference, esvKey }: Props) {
                 opacity: locked ? 0.5 : 1, transition: 'all 0.15s',
               }}
             >
-              {t.label}{locked ? ' 🔑' : ''}
+              {t.label}{unavailable ? ' (NT)' : locked ? ' 🔑' : ''}
             </button>
           )
         })}
@@ -123,10 +125,10 @@ export function ParallelPanel({ reference, esvKey }: Props) {
 
       {/* Columns */}
       <div style={{ flex: 1, overflowY: 'auto', display: 'flex', gap: 0, minHeight: 0 }}>
-        {selected.map((id, colIdx) => {
+        {effectiveSelected.map((id, colIdx) => {
           const col = columns[id]
           const verses = col?.text ? parseVerses(col.text) : []
-          const isLast = colIdx === selected.length - 1
+          const isLast = colIdx === effectiveSelected.length - 1
 
           return (
             <div key={id} style={{

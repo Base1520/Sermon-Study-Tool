@@ -1,3 +1,4 @@
+import { HelpVideo } from './HelpVideo'
 import { motion } from 'motion/react'
 import { BASE, FONT, MOTION } from '../theme'
 
@@ -6,6 +7,7 @@ import { BASE, FONT, MOTION } from '../theme'
 
 interface Props {
   title: string
+  helpFeature?: string
   tag?: string                 // stencil sub-label, e.g. 'PLANNING · SUNDAYS'
   status?: { label: string; color?: string }
   width?: number
@@ -15,7 +17,7 @@ interface Props {
   zIndex?: number
 }
 
-export function OpsPanel({ title, tag, status, width = 540, onClose, children, footer, zIndex = 9000 }: Props) {
+export function OpsPanel({ title, helpFeature, tag, status, width = 540, onClose, children, footer, zIndex = 9000 }: Props) {
   return (
     <motion.div
       initial={{ x: '100%', opacity: 0 }}
@@ -51,7 +53,7 @@ export function OpsPanel({ title, tag, status, width = 540, onClose, children, f
             fontFamily: FONT.display, fontSize: 21, color: BASE.bone,
             letterSpacing: '0.1em', lineHeight: 1,
           }}>
-            {title}
+            {title} <HelpVideo feature={helpFeature} />
           </div>
           {tag && (
             <div style={{

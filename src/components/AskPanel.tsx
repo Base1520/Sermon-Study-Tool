@@ -1,3 +1,4 @@
+import { HelpVideo } from './HelpVideo'
 /**
  * AskPanel.tsx — ASK THE OPERATOR.
  *
@@ -677,7 +678,7 @@ export function AskPanel({ doc, analysis, apiKey, reference, onClose }: Props) {
       .catch((e: unknown) => {
         // Never a raw provider error. friendlyApiError already knows about
         // out-of-credits, a dead key, being offline and an overloaded API.
-        patchTurn(key, id, { status: 'failed', error: friendlyApiError(e) })
+        patchTurn(key, id, { status: 'failed', error: friendlyApiError(e, 'ask') })
       })
   }
 
@@ -713,7 +714,7 @@ export function AskPanel({ doc, analysis, apiKey, reference, onClose }: Props) {
             fontFamily: 'JetBrains Mono', fontSize: 7.5, letterSpacing: '0.2em',
             color: BASE.gold, marginBottom: 5,
           }}>
-            {ASK_LABEL}
+            {ASK_LABEL} <HelpVideo feature="ask" />
           </div>
           <div style={{
             fontFamily: 'Crimson Pro, serif', fontSize: 15, color: BASE.boneMid,

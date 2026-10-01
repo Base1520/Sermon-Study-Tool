@@ -5,6 +5,7 @@ const MODEL_ADMISSION_ROUTES = new Set([
   'read',
   'ask',
   'sermon-assist',
+  'hosted-tool',
 ])
 
 const MODEL_ADMISSION_PROVIDER_SLOTS = Object.freeze({
@@ -14,6 +15,7 @@ const MODEL_ADMISSION_PROVIDER_SLOTS = Object.freeze({
   read: 1,
   ask: 1,
   'sermon-assist': 1,
+  'hosted-tool': 1,
 })
 
 const MODEL_ADMISSION_SETTING_KEYS = Object.freeze({

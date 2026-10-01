@@ -1,3 +1,4 @@
+import { HelpVideo } from './HelpVideo'
 import { useState, useMemo } from 'react'
 import { NodeProps } from '@xyflow/react'
 import { ALL_TREES, GenealogyTree, GenealogyNode } from '../data/genealogyData'
@@ -75,7 +76,7 @@ export default function LineageViewer({ width, height }: Props) {
       }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
           <span style={{ fontSize: 8, letterSpacing: '0.18em', color: `${KHAKI}90` }}>✦</span>
-          <span style={{ fontSize: 8, letterSpacing: '0.14em', color: STEEL }}>LINEAGE VIEWER</span>
+          <span style={{ fontSize: 8, letterSpacing: '0.14em', color: STEEL }}>LINEAGE VIEWER</span><HelpVideo feature="lineage" />
         </div>
         <button
           onClick={() => setExpandAll(e => !e)}

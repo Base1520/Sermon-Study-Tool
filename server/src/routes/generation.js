@@ -193,6 +193,7 @@ function mount(app, db, {
     const modelAdmissionId = `analyze-${studyId}`
 
     const refused = await claimStudy(req, {
+      reserveUsd: meter.ANALYZE_RESERVE_USD,
       ent, accountId, periodStart, periodEnd, reservationId: studyId,
       modelAdmissionRequest: { id: modelAdmissionId, route: 'analyze' },
     })

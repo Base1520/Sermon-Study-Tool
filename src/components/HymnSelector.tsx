@@ -141,6 +141,7 @@ Return ONLY valid JSON (no markdown):
     }}>
       <OpsPanel
         title="WORSHIP PLANNING"
+        helpFeature="worship"
         tag={`♪ SONG SELECTION · ${reference.toUpperCase()}`}
         status={loading
           ? { label: 'SUGGESTING' }

@@ -17,6 +17,10 @@ const {
   STUDY_RESERVE_USD, QUICK_STUDY_RESERVE_USD, GUIDED_STUDY_RESERVE_USD, ASK_RESERVE_USD,
 } = require('./meter')
 
+// These legacy plan/global-ceiling fixtures exercise amounts above the account default.
+// The independent Round 8 suite tests the enabled default and overrides.
+process.env.OPERATOR_ACCOUNT_DAILY_USD_CAP = '0'
+
 let pass = 0
 let fail = 0
 const ok = (name, cond, detail = '') => {
@@ -129,6 +133,7 @@ function fakeDb(initial = {}) {
  * requests exercise the same serialization boundary as production.
  */
 function fakeAskDb({ ceiling = 50, reconciled = 0, studyHeld = 0 } = {}) {
+  const planDb = durableStudyDb()
   const accounts = new Map()
   const installs = new Map()
   const reservations = new Map()
@@ -137,6 +142,7 @@ function fakeAskDb({ ceiling = 50, reconciled = 0, studyHeld = 0 } = {}) {
 
   const db = {
     _accounts: accounts,
+    _planDb: planDb,
     _installs: installs,
     _reservations: reservations,
     _admissions: admissions,
@@ -169,6 +175,9 @@ function fakeAskDb({ ceiling = 50, reconciled = 0, studyHeld = 0 } = {}) {
   return db
 
   async function run(sql, params) {
+    if (/AS account_daily_spend/.test(sql)) return { rows: [] }
+    if ((/usage_period|study_reservation/.test(sql) && !/SUM\(/.test(sql)) ||
+        /topup_studies = topup_studies - 1/.test(sql)) return planDb.query(sql, params)
     if (/SELECT id FROM account/.test(sql) && /deleting_at IS NULL/.test(sql)) {
       return { rows: [{ id: params[0] }] }
     }
@@ -241,7 +250,7 @@ function fakeAskDb({ ceiling = 50, reconciled = 0, studyHeld = 0 } = {}) {
     }
     if (/SELECT COUNT\(\*\)::int AS count FROM ask_reservation/.test(sql)) {
       const count = [...reservations.values()]
-        .filter(row => row.account_id === params[0] && ['held', 'settled'].includes(row.state))
+        .filter(row => row.account_id === params[0] && (!/daily_bucket = \$2/.test(sql) || row.daily_bucket === params[1]) && ['held', 'settled'].includes(row.state))
         .length
       return { rows: [{ count }] }
     }
@@ -262,7 +271,7 @@ function fakeAskDb({ ceiling = 50, reconciled = 0, studyHeld = 0 } = {}) {
       reservations.set(params[0], {
         id: params[0], account_id: params[1], install_id: params[2],
         access_kind: params[3], reserved_usd: params[4], state: 'held', stale: false,
-        accounting_uncertain: false, request_hash: params[5], response: null,
+        accounting_uncertain: false, request_hash: params[5], response: null, daily_bucket: params[6] || 'ask',
       })
       return { rows: [], rowCount: 1 }
     }
@@ -346,6 +355,8 @@ function durableStudyDb({ refreshStudyOnSelect = false } = {}) {
   return api
 
   async function run(sql, params = []) {
+    if (/pg_advisory_xact_lock/.test(sql)) return { rows: [] }
+    if (/SELECT account_id, reserved_usd FROM study_reservation/.test(sql)) { const row = reservations.get(params[0]); return { rows: row?.state === 'settled' ? [row] : [] } }
     if (/^(BEGIN|COMMIT|ROLLBACK)/.test(sql)) return { rows: [], rowCount: 0 }
     if (/INSERT INTO usage_period/.test(sql)) {
       if (params.length === 4) {
@@ -612,7 +623,7 @@ const P = { periodStart: '2026-08-01T00:00:00Z', periodEnd: '2026-09-01T00:00:00
     for (let i = 0; i < 20; i++) await reserveStudy(db, { accountId: 'a' + i, allowance: 10, ...P })
     const s = await committedSpend(db)
     ok('nothing has reconciled yet', s.reconciled === 0)
-    ok('but 20 running studies ARE committed money', s.inFlight === 20 * STUDY_RESERVE_USD)
+    ok('but 20 running studies ARE committed money', Math.abs(s.inFlight - 20 * STUDY_RESERVE_USD) < 1e-9)
     ok('a naive "sum of completed spend" would have read zero here', s.committed > 0)
   }
 
@@ -624,8 +635,8 @@ const P = { periodStart: '2026-08-01T00:00:00Z', periodEnd: '2026-09-01T00:00:00
       return ceilingStatus(db)
     }
     const quiet = await mk(10)      // $7.50 of $50
-    const warn  = await mk(40)      // $30
-    const hot   = await mk(65)      // $48.75
+    const warn  = await mk(24)      // $31.20
+    const hot   = await mk(37)      // $48.10
     const gone  = await mk(110)     // $82.50
     ok('a quiet day raises nothing', !quiet.alarm && !quiet.blockNewSignups)
     ok('half the ceiling alarms', warn.alarm && !warn.blockNewSignups)
@@ -793,12 +804,12 @@ const P = { periodStart: '2026-08-01T00:00:00Z', periodEnd: '2026-09-01T00:00:00
     const spend = await committedSpend(db)
     ok('the failed answer returns the free ask', db._accounts.get('free-account') === 0)
     ok('the reservation records accounting uncertainty', reservation.accounting_uncertain === true)
-    ok('the worst-case ask remains committed for the brake', spend.uncertain === ASK_RESERVE_USD)
+    ok('uncertain ask does not double-count its reserve', spend.uncertain === 0)
   }
 
   console.log('\nTHE GLOBAL ASK CEILING CANNOT BE BURST THROUGH')
   {
-    const db = fakeAskDb({ ceiling: 0.10 })
+    const db = fakeAskDb({ ceiling: 0.20 })
     const results = await Promise.all(Array.from({ length: 10 }, (_, index) => reserveAsk(db, {
       id: `ceiling-${index}`,
       accountId: 'ceiling-account',
@@ -849,7 +860,7 @@ const P = { periodStart: '2026-08-01T00:00:00Z', periodEnd: '2026-09-01T00:00:00
     const spend = await committedSpend(db)
     ok('the failed study returns its allowance', period.used === 0)
     ok('the reservation records accounting uncertainty', reservation.accounting_uncertain === true)
-    ok('the worst-case study remains committed for the brake', spend.uncertain === STUDY_RESERVE_USD)
+    ok('uncertain study does not double-count its reserve', spend.uncertain === 0)
   }
 
   console.log('\nQUICK STUDIES HOLD ONLY THEIR REAL WORST CASE')
@@ -993,6 +1004,87 @@ const P = { periodStart: '2026-08-01T00:00:00Z', periodEnd: '2026-09-01T00:00:00
       periodStart: P.periodStart, periodEnd: P.periodEnd, reservationId: 'should-not-exist',
     })
     ok('the tombstone blocks the second anonymous trial', !claim.ok && claim.used === 1)
+  }
+
+  console.log('\nHOSTED TOOLS SHARE ATOMIC PLAN AND IDEMPOTENCY CLAIMS')
+  {
+    const { TOOLS } = require('./hosted-tools')
+    for (const [tool, config] of Object.entries(TOOLS).filter(([, config]) => config.studyCost === 1)) {
+      const db = fakeAskDb()
+      const input = { id: `tool-${tool}`, accountId: 'paid', installId: 'install',
+        modelRoute: 'hosted-tool', recurringAccess: true, dailyLimit: 100,
+        reserveUsd: config.reserveUsd, requestHash: 'hash',
+        planStudy: { allowance: 1, periodStart: P.periodStart, periodEnd: P.periodEnd } }
+      const results = await Promise.all([reserveAsk(db, input), reserveAsk(db, input)])
+      ok(`${tool}: concurrent duplicate reserves exactly once`, results.filter(value => value.ok).length === 1 && results.some(value => value.reason === 'duplicate-request'))
+      const row = [...db._planDb._periods.values()][0]
+      ok(`${tool}: consumes exactly one monthly unit`, row.used === 1)
+      ok(`${tool}: dollars held once at tool ceiling`, (await committedSpend(db)).committed === config.reserveUsd)
+      const denied = await reserveAsk(db, { ...input, id: input.id + '-next' })
+      ok(`${tool}: exhausted allowance refuses before admission`, denied.reason === 'plan-limit' && db._admissions.size === 1)
+      await settleStudyReservation(db, { reservationId: input.id, actualUsd: 0.03 })
+      await settleAskReservation(db, input.id, { response: { answer: tool } })
+      const replay = await reserveAsk(db, input)
+      ok(`${tool}: settled replay keeps response and monthly count`, replay.reservation?.response?.answer === tool && row.used === 1)
+    }
+    for (const tool of ['draft-sermon', 'group-guide-generate', 'group-guide-save']) {
+      const db = fakeAskDb()
+      db._planDb._topups.set('paid', 2)
+      const input = { accountId: 'paid', modelRoute: 'hosted-tool', recurringAccess: true, dailyLimit: 100,
+        dailyBucket: TOOLS[tool].dailyBucket, reserveUsd: TOOLS[tool].reserveUsd,
+        planStudy: TOOLS[tool].studyCost ? { allowance: 0, ...P } : undefined }
+      const first = await reserveAsk(db, { ...input, id: tool + '-1' })
+      await settleStudyReservation(db, { reservationId: tool + '-1', actualUsd: 0.03 })
+      await settleAskReservation(db, tool + '-1', { response: { done: true } })
+      const duplicate = await reserveAsk(db, { ...input, id: tool + '-1' })
+      ok(`${tool}: exhausted plan consumes one topup; replay consumes none`, first.ok && duplicate.reason === 'duplicate-request' && db._planDb._topups.get('paid') === 1)
+      const second = await reserveAsk(db, { ...input, id: tool + '-2' })
+      ok(`${tool}: distinct request consumes exactly one more topup`, second.ok && db._planDb._topups.get('paid') === 0)
+      ok(`${tool}: exhausted topups refuse`, (await reserveAsk(db, { ...input, id: tool + '-3' })).reason === 'plan-limit')
+    }
+    for (const tool of ['word-study', 'get-cross-refs', 'eisegesis-check', 'fetch-commentary', 'series-synthesize', 'mission-brief']) {
+      const config = TOOLS[tool]
+      for (const topups of [0, 3]) {
+        const db = fakeAskDb({ ceiling: 10000 })
+        db._planDb._topups.set('paid', topups)
+        const input = { accountId: 'paid', modelRoute: 'hosted-tool', recurringAccess: true,
+          dailyLimit: config.dailyLimit, dailyBucket: config.dailyBucket, reserveUsd: config.reserveUsd,
+          planStudy: config.studyCost ? { allowance: 0, ...P } : undefined }
+        const first = await reserveAsk(db, { ...input, id: 'free-tool' })
+        ok(`${tool}/${topups}: works at zero allowance`, first.ok)
+        ok(`${tool}/${topups}: reserves dollars and admission`, (await committedSpend(db)).committed === config.reserveUsd && db._admissions.size === 1)
+        await settleAskReservation(db, 'free-tool', { response: { done: true } })
+        const duplicate = await reserveAsk(db, { ...input, id: 'free-tool' })
+        ok(`${tool}/${topups}: replay is free`, duplicate.reason === 'duplicate-request')
+        for (let i = 1; i < config.dailyLimit; i++) {
+          await reserveAsk(db, { ...input, id: `light-${i}` })
+        }
+        const capped = await reserveAsk(db, { ...input, id: 'over-limit' })
+        ok(`${tool}/${topups}: own daily cap`, capped.reason === 'daily-limit' && capped.allowance === (tool === 'eisegesis-check' ? 150 : 100))
+        ok(`${tool}/${topups}: monthly and topups untouched`, [...db._planDb._periods.values()].every(row => row.used === 0) && db._planDb._topups.get('paid') === topups && db._planDb._reservations.size === 0)
+        ok(`${tool}/${topups}: Ask remains available`, (await reserveAsk(db, { id: 'ask-separate', accountId: 'paid', recurringAccess: true, dailyLimit: 100 })).ok)
+        ok(`${tool}/${topups}: other tool bucket remains available`, (await reserveAsk(db, { ...input, id: 'other-bucket', dailyBucket: tool === 'eisegesis-check' ? 'hosted-tools' : 'eisegesis-watchdog' })).ok)
+      }
+    }
+    {
+      const db = fakeAskDb({ ceiling: 10000 })
+      db._planDb._topups.set('paid', 2)
+      const light = TOOLS['word-study'], heavy = TOOLS['draft-sermon']
+      for (let i = 0; i < 100; i++) await reserveAsk(db, { id: `light-full-${i}`, accountId: 'paid', modelRoute: 'hosted-tool', recurringAccess: true, ...light })
+      const result = await reserveAsk(db, { id: 'heavy-after-100-light', accountId: 'paid', modelRoute: 'hosted-tool', recurringAccess: true, ...heavy, planStudy: { allowance: 0, ...P } })
+      ok('100 light calls do not block a heavy tool with topups', result.ok && db._planDb._topups.get('paid') === 1)
+    }
+    const db = fakeAskDb()
+    const input = { accountId: 'paid', modelRoute: 'hosted-tool', recurringAccess: true, dailyLimit: 100, reserveUsd: 5,
+      planStudy: { allowance: 1, periodStart: P.periodStart, periodEnd: P.periodEnd } }
+    const race = await Promise.all([reserveAsk(db, { ...input, id: 'race-a' }), reserveAsk(db, { ...input, id: 'race-b' })])
+    ok('different requests cannot race past last monthly unit', race.filter(value => value.ok).length === 1)
+    const held = [...db._reservations.keys()][0]
+    await releaseStudyReservation(db, held)
+    await releaseAskReservation(db, held)
+    ok('failed tool restores allowance and releases dollar hold', [...db._planDb._periods.values()][0].used === 0 && (await committedSpend(db)).committed === 0)
+    const paused = await reserveAsk(fakeAskDb({ ceiling: 1 }), { ...input, id: 'ceiling-tool' })
+    ok('full tool ceiling is checked before any plan spend', paused.reason === 'service-paused')
   }
 
   console.log(`\n${pass} passed, ${fail} failed`)

@@ -462,6 +462,7 @@ function collectVaultGrounding(reference) {
  * exists. Counts travel; paths do not.
  */
 function buildPayload(analysis) {
+  require('./hosted-tool-input').validateAnalysis(analysis)
   const grounding = collectVaultGrounding(analysis?.reference ?? null)
   return {
     reference: analysis?.reference ?? null,
@@ -1103,12 +1104,12 @@ async function plainRead({
                     `and do not move the rejected claim into another field. Return the corrected ` +
                     `whole object.\n\n` +
                     (lastRejectedDoc
-                      ? `PREVIOUS REJECTED OBJECT:\n${JSON.stringify(lastRejectedDoc, null, 2)}\n` +
+                      ? `PREVIOUS REJECTED OBJECT:\n${JSON.stringify(lastRejectedDoc)}\n` +
                         `END PREVIOUS REJECTED OBJECT\n\n`
                       : '')
                   )
                 : '') +
-              `Here is the analysis of the passage:\n${JSON.stringify(payload, null, 2)}`,
+              `Here is the analysis of the passage:\n${JSON.stringify(payload)}`,
           },
         ],
       },

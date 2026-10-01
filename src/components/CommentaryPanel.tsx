@@ -1,3 +1,4 @@
+import { friendlyApiErrorText } from '../lib/apiErrors'
 import { useEffect, useState } from 'react'
 import { motion, AnimatePresence } from 'motion/react'
 import { BASE } from '../theme'
@@ -98,8 +99,8 @@ export function CommentaryPanel({ reference, passageText, mainTheme, apiKey }: P
     try {
       const result = await (window as any).electronAPI.fetchCommentary({ reference, passageText, mainTheme, apiKey })
       setData(result)
-    } catch {
-      setError('The local commentary library could not be loaded. Nothing was generated from memory.')
+    } catch (e) {
+      setError(friendlyApiErrorText(e))
     } finally {
       setLoading(false)
     }
@@ -134,7 +135,7 @@ export function CommentaryPanel({ reference, passageText, mainTheme, apiKey }: P
           >
             <div style={{ padding: '0 12px 14px', display: 'flex', flexDirection: 'column', gap: 10 }}>
               {loading && <p style={{ color: BASE.boneMid, fontFamily: 'Crimson Pro, serif' }}>Searching verified excerpts…</p>}
-              {error && <p style={{ color: BASE.boneMid, fontFamily: 'Crimson Pro, serif' }}>{error}</p>}
+              {error && <p role="alert" style={{ color: BASE.boneMid, fontFamily: 'Crimson Pro, serif' }}>{error}</p>}
               {data && (
                 <p style={{ color: data.status === 'grounded' ? BASE.moss : BASE.boneMid, fontFamily: 'Crimson Pro, serif', fontSize: 13, margin: 0 }}>
                   {data.message}

@@ -1,3 +1,4 @@
+import { HelpVideo } from './HelpVideo'
 import { useState, useRef, useEffect, useCallback } from 'react'
 import { motion, AnimatePresence } from 'motion/react'
 import { BASE } from '../theme'
@@ -960,7 +961,7 @@ export function BookCompass({ onClose, onNavigate, initialBook }: BookCompassPro
               BASE 1520
             </div>
             <div style={{ fontSize: 13, fontFamily: 'JetBrains Mono', color: BASE.gold, letterSpacing: '0.1em' }}>
-              BOOK COMPASS
+              BOOK COMPASS <HelpVideo feature="book-compass" />
             </div>
           </div>
 

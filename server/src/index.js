@@ -218,6 +218,8 @@ async function claimStudy(req, {
         } }
       }
     }
+    const accountLimit = await meter.accountDailySpendLimit(client, accountId, reserveUsd)
+    if (accountLimit) return accountLimit
     const admissionInput = {
       ...modelAdmissionRequest,
       accountId,
@@ -335,9 +337,10 @@ generation.mount(app, db, {
  * its size is a cost the sender chooses and Cole pays. checkGenerationInput only
  * ever bounded the reference string. A real analysis is a few tens of KB; this
  * ceiling is generous enough never to touch one and tight enough that a single
- * request cannot outrun the $0.75 worst-case reservation held against it.
+ * request is shape-checked before admission; assembled prompts also have a
+ * cumulative model budget covering retries and verification.
  */
-const MAX_ANALYSIS_CHARS = 120_000
+const MAX_ANALYSIS_CHARS = 60_000
 
 // NO ACCOUNT GATE, DELIBERATELY — /v1/read rides the reservation /v1/analyze
 // already opened, so gating it would break the free study mid-flow. See the
@@ -347,6 +350,8 @@ app.post('/v1/read', route(async (req, res) => {
   if (!analysis || !reference) {
     return res.status(400).json({ error: 'analysis and reference are required' })
   }
+  try { require('../../electron/plainread/hosted-tool-input').validateAnalysis(analysis) }
+  catch (error) { return res.status(413).json({ error: 'INPUT_TOO_LARGE', message: error.message }) }
   const analysisSize = JSON.stringify(analysis).length
   if (analysisSize > MAX_ANALYSIS_CHARS) {
     return res.status(413).json({
@@ -670,6 +675,7 @@ const FREE_LIFETIME_ASKS = 5
 const MAX_ASK_CHARS = 60_000
 
 function sendAskClaimRefusal(res, claim, { specialist = false } = {}) {
+  if (claim.reason === 'account-daily-spend-limit') return res.status(429).json(claim.body)
   if (claim.reason === 'identity-required') {
     return res.status(400).json({ error: 'x-install-id header required' })
   }
@@ -885,6 +891,7 @@ app.post('/v1/sermon-assist', route(async (req, res) => {
     accountId,
     installId,
     modelRoute: 'sermon-assist',
+    reserveUsd: generalMode ? 0.10 : 0.20,
     recurringAccess: recurringAskAccess,
     freeLimit: FREE_LIFETIME_ASKS,
     dailyLimit: MAX_ASKS_PER_DAY,
@@ -933,6 +940,8 @@ app.post('/v1/sermon-assist', route(async (req, res) => {
     clearInterval(reservationHeartbeat)
   }
 }))
+
+require('./routes/hosted-tools').mount(app, db, { route, sendAskClaimRefusal, sendIdempotentResult, AI_PROCESSING_CONSENT_VERSION })
 
 app.get('/v1/studies/:id/commentary', route(buildStudyCommentaryHandler({ db })))
 

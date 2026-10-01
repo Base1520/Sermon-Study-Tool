@@ -39,6 +39,7 @@ export function offerFromError(e: unknown): UpgradeOffer | null {
   if (at === -1) return null
   try {
     const parsed = JSON.parse(message.slice(at + OFFER_TAG.length))
+    if (['ACCOUNT_DAILY_SPEND_LIMIT', 'ACCOUNT_RESERVE_EXCEEDS_CAP'].includes(parsed?.error || parsed?.code)) return null
     return parsed && typeof parsed === 'object' ? parsed : null
   } catch {
     return null

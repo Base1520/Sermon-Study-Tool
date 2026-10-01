@@ -1,3 +1,4 @@
+import { HelpVideo } from './HelpVideo'
 import { useState, useRef, useEffect } from 'react'
 import { motion, AnimatePresence } from 'motion/react'
 import type { PhrasingAnalysis } from '../types/phrasing'
@@ -366,7 +367,7 @@ export function ScholarChat({ inline = false, isOpen, onClose, analysis, apiKey,
         }}>λ</div>
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ fontFamily: 'Crimson Pro, serif', fontSize: 15, color: BASE.bone, fontWeight: 500 }}>
-            Scholar in Residence
+            Scholar in Residence <HelpVideo feature="scholar" />
           </div>
           {analysis?.mainTheme && (
             <div style={{ fontFamily: 'Crimson Pro, serif', fontSize: 11.5, color: BASE.boneDim, marginTop: 1, fontStyle: 'italic', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>

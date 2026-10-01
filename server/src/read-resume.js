@@ -104,7 +104,12 @@ async function rideOrResolve(db, studyId, modelAdmissionRequest) {
   let held
   try {
     held = await meter.holdStudyReservationForReading(db, studyId)
-  } catch {
+  } catch (error) {
+    if (error.accountSpendRefusal) {
+      await modelAdmission.finish(db, modelAdmissionRequest.id).catch(() => {})
+      await engine.resetStudyReadingClaim(db, studyId).catch(() => {})
+      return { ...error.accountSpendRefusal, kind: 'account-spend-refused' }
+    }
     await modelAdmission.finish(db, modelAdmissionRequest.id).catch(() => {})
     // The route has already moved this study from analyzed -> reading. A
     // thrown hold query proves nothing about the reservation: it may still be

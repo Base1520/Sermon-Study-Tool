@@ -756,8 +756,8 @@ async function generateGroupGuide({
         user:
           `${SCHEMA_PROMPT}\n\n` +
           (lastError ? `The previous draft failed validation: ${lastError.message}\n\n` : '') +
-          (lastRaw ? `CORRECT THIS INVALID DRAFT\n${JSON.stringify(lastRaw, null, 2)}\n\n` : '') +
-          `SOURCE PACKET\n${JSON.stringify(sources, null, 2)}`,
+          (lastRaw ? `CORRECT THIS INVALID DRAFT\n${JSON.stringify(lastRaw)}\n\n` : '') +
+          `SOURCE PACKET\n${JSON.stringify(sources)}`,
         retry,
         parse,
       })
@@ -814,9 +814,9 @@ async function verifyGroupGuideDraft({
         user:
           `${SCHEMA_PROMPT}\n\n` +
           (lastError ? `The previous correction failed validation: ${lastError.message}\n\n` : '') +
-          (lastRaw ? `CORRECT THIS INVALID VERIFICATION DRAFT\n${JSON.stringify(lastRaw, null, 2)}\n\n` : '') +
-          `SOURCE PACKET\n${JSON.stringify(sources, null, 2)}\n\n` +
-          `DRAFT GUIDE\n${JSON.stringify(draft, null, 2)}`,
+          (lastRaw ? `CORRECT THIS INVALID VERIFICATION DRAFT\n${JSON.stringify(lastRaw)}\n\n` : '') +
+          `SOURCE PACKET\n${JSON.stringify(sources)}\n\n` +
+          `DRAFT GUIDE\n${JSON.stringify(draft)}`,
         retry,
         parse,
       })

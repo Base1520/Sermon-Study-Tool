@@ -1,3 +1,4 @@
+const { translationUnavailable } = require('../../electron/plainread/bible-availability')
 const crypto = require('crypto')
 const {
   MobileAccountError,
@@ -219,14 +220,7 @@ function requireAccount(req, res) {
   return req.identity.account
 }
 
-function normalizeReference(value) {
-  const reference = String(value || '')
-    .normalize('NFKC')
-    .replace(/[‐‑‒–—―−﹘﹣－]/g, '-')
-    .trim()
-    .replace(/\s+/g, ' ')
-  return reference && reference.length <= 100 ? reference : null
-}
+const { normalizeReference } = require('../../electron/plainread/bible-reference.mjs')
 
 function normalizeStudyWorkspace(value) {
   if (value === null) return null
@@ -261,6 +255,7 @@ async function fetchPassage({ reference, translation, esvKey }) {
     throw new MobileRouteError(400, 'REFERENCE_REQUIRED', 'Enter a valid passage reference.')
   }
   const requestedTranslation = String(translation || 'kjv').trim().toLowerCase()
+  if (translationUnavailable(requestedReference, requestedTranslation)) throw new MobileRouteError(400, 'TRANSLATION_UNAVAILABLE', 'YLT is available for the New Testament only. Choose another translation.')
   const controller = new AbortController()
   const timeout = setTimeout(() => controller.abort(), 15_000)
   try {

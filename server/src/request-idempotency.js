@@ -7,6 +7,7 @@ const REQUEST_ROUTES = new Set([
   'guided-study',
   'ask',
   'sermon-assist',
+  'hosted-tool',
 ])
 
 function canonical(value) {

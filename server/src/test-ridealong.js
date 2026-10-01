@@ -105,6 +105,11 @@ function fakeDb() {
     }
     // MUST come before the generic study-state read below: that pattern also
     // matches 'SELECT state FROM study_reservation' and would answer for it.
+    if (/AS account_daily_spend/.test(sql)) return { rows: [] }
+    if (/SELECT account_id, reserved_usd FROM study_reservation/.test(sql)) {
+      if (api.failReservationHolds) throw new Error('synthetic reservation hold failure')
+      const r = reservations.get(p[0]); return { rows: r?.state === 'settled' ? [r] : [] }
+    }
     if (/UPDATE study_reservation\s+SET state = 'held'/.test(sql)) {
       if (api.failReservationHolds) throw new Error('synthetic reservation hold failure')
       const r = reservations.get(p[0])

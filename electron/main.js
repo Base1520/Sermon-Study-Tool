@@ -12,6 +12,7 @@ const {
 } = require('./commentary-contract')
 const { withRetry, parseModelJSON, checkGenerationInput } = require('./plainread/runtime')
 const { createRecorder, summarize } = require('./plainread/usage')
+const { WATCHDOG_MAX_CHARS } = require('./plainread/hosted-tool-input')
 // The analysis fan-out lives in the engine, not here, so the hosted server can
 // run the identical calls. This file keeps only what is genuinely the desktop's:
 // the electron-store cache, the history dedupe, the gate and the secret.
@@ -134,6 +135,10 @@ function asRendererError(e) {
     return err
   }
   return e
+}
+
+async function hostedTool(tool, input) {
+  try { return await hosted.tool(store, tool, input) } catch (error) { throw asRendererError(error) }
 }
 
 /** The marker the renderer looks for. Must match src/lib/hostedError.ts. */
@@ -324,26 +329,16 @@ function resolveSecret(name) {
 function requireSecret(name, label) {
   const value = resolveSecret(name)
   if (!value) {
-    /**
-     * ON A HOSTED BUILD, "add it in Settings" IS A LIE.
-     *
-     * The core loop — analyze, read, ask — runs on the server and needs no key.
-     * A handful of deeper tools (word study, cross-references, the scholar
-     * panel, sermon drafting) still call Anthropic directly and have not been
-     * moved to the server yet. On a hosted build there is no key field to add
-     * anything to: the settings modal shows the account panel instead. Telling
-     * a man to go add a key to a form that is not there is the kind of dead end
-     * that makes someone close an app and not reopen it.
-     *
-     * So: say what is actually true, name what still works, and mark it with a
-     * code the renderer can branch on.
-     */
-    if (name === 'ANTHROPIC_KEY' && hosted.hostedBaseUrl()) {
+    if (name === 'ESV_KEY') {
+      throw new Error('ESV_TEXT_UNAVAILABLE: ESV text requires an ESV API key in Settings. Choose KJV or another public-domain translation to continue without a key.')
+    }
+    // Study, Scholar/agent chats, and desktop text tools run on the server.
+    // Any remaining hosted-only gap must never direct the reader to a key field.
+    if (hosted.hostedBaseUrl()) {
       const err = new Error(
-        'This tool is not on our servers yet — it still needs your own Anthropic key. ' +
-        'Studying a passage, reading it, and asking about it all work without one.'
+        'HOSTED_TOOL_UNAVAILABLE: This tool is not available on hosted builds yet.'
       )
-      err.code = 'NEEDS_OWN_KEY'
+      err.code = 'HOSTED_TOOL_UNAVAILABLE'
       throw err
     }
     throw new Error(`${label} API key required — add it in Settings.`)
@@ -368,6 +363,7 @@ function buildMenu() {
     {
       role: 'help',
       submenu: [
+        { label: 'Feature Tour', click: () => shell.openExternal('https://www.youtube.com/playlist?list=' + require('./help-videos.json').playlist) },
         {
           /* THE ONLY WAY IN. BetaFeedback.tsx was built, styled and wired to a
              backend, and referenced from nowhere in the entire renderer — so no
@@ -1322,6 +1318,13 @@ ipcMain.handle('group-guide-load', async (_, { analysis }) => {
 })
 
 ipcMain.handle('group-guide-generate', async (_, { analysis, plainDoc, force }) => {
+  if (hosted.hostedBaseUrl()) {
+    const key = guideKeyFor(analysis)
+    if (!force) { const cached = store?.get(key, null); if (cached) return cached }
+    const result = await hostedTool('group-guide-generate', { analysis, plainDoc })
+    store?.set(key, result)
+    return result
+  }
   const key = guideKeyFor(analysis)
   if (!force) {
     const cached = store?.get(key, null) ?? null
@@ -1342,6 +1345,12 @@ ipcMain.handle('group-guide-generate', async (_, { analysis, plainDoc, force }) 
 })
 
 ipcMain.handle('group-guide-save', async (_, { analysis, plainDoc, guide }) => {
+  if (hosted.hostedBaseUrl()) {
+    const key = guideKeyFor(analysis)
+    const result = await hostedTool('group-guide-save', { analysis, plainDoc, guide })
+    store?.set(key, result)
+    return result
+  }
   requireFeature('gen.groupguide')
   const verified = await verifyGroupGuideDraft({
     guide,
@@ -1519,6 +1528,7 @@ ipcMain.handle('profile-get-sermon', (_, id) => {
 })
 
 ipcMain.handle('profile-extract-insights', async (_, { messages }) => {
+  if (hosted.hostedBaseUrl()) throw new Error('HOSTED_TOOL_UNAVAILABLE: Profile extraction is not enabled on hosted builds.')
   if (!store || messages.length < 2) return
   requireFeature('gen.profile')
   const apiKey = requireSecret('ANTHROPIC_KEY', 'Anthropic')
@@ -1553,6 +1563,18 @@ Return a JSON array of new insight strings (empty array [] if nothing new). Each
 
 // ── Sermon Draft (3-agent pipeline) ──────────────────────────────────────────
 ipcMain.handle('draft-sermon', async (_, { analysis }) => {
+  if (hosted.hostedBaseUrl()) {
+    const profile = store?.get('scholar-profile', null)
+    const book = analysis.reference?.replace(/\s+\d.*/, '').trim() ?? ''
+    const context = profile ? {
+      identity: profile.identity, theology: profile.theology,
+      hermeneutics: profile.hermeneutics, preachingMethod: profile.preachingMethod,
+      congregation: profile.congregation, learnedInsights: profile.learnedInsights?.slice(0, 5),
+      sermons: (profile.sermons ?? []).filter(sermon => sermon.title.toLowerCase().includes(book.toLowerCase()))
+        .slice(0, 2).map(sermon => ({ title: sermon.title, text: sermon.text.slice(0, 2000) })),
+    } : null
+    return hostedTool('draft-sermon', { analysis, profile: context })
+  }
   requireFeature('gen.sermon')
   const apiKey = requireSecret('ANTHROPIC_KEY', 'Anthropic')
   const client = new Anthropic.default({ apiKey })
@@ -1752,6 +1774,7 @@ ipcMain.handle('series-delete', (_, id) => {
 })
 
 ipcMain.handle('series-synthesize', async (_, { series }) => {
+  if (hosted.hostedBaseUrl()) return hostedTool('series-synthesize', { series })
   requireFeature('gen.seriesSynth')
   const apiKey = requireSecret('ANTHROPIC_KEY', 'Anthropic')
   const client = new Anthropic.default({ apiKey })
@@ -1816,6 +1839,7 @@ ipcMain.handle('session-load-latest', () => {
 
 // ── Cross-references ──────────────────────────────────────────────────────────
 ipcMain.handle('get-cross-refs', async (_, { reference, mainTheme, biblicalThemes }) => {
+  if (hosted.hostedBaseUrl()) return hostedTool('get-cross-refs', { reference, mainTheme, biblicalThemes })
   requireFeature('gen.crossrefs')
   const apiKey = requireSecret('ANTHROPIC_KEY', 'Anthropic')
   const client = new Anthropic.default({ apiKey })
@@ -1839,6 +1863,11 @@ ipcMain.handle('word-study', async (_, { word, clauseText, reference }) => {
   const wordStudyCache = store?.get('word-study-cache-v2', {}) ?? {}
   if (wordStudyCache[cacheKey]) return wordStudyCache[cacheKey]
 
+  if (hosted.hostedBaseUrl()) {
+    const result = await hostedTool('word-study', { word, clauseText, reference })
+    store?.set('word-study-cache-v2', Object.fromEntries([...Object.entries(wordStudyCache), [cacheKey, result]].slice(-200)))
+    return result
+  }
   requireFeature('gen.wordstudy')
   const apiKey = requireSecret('ANTHROPIC_KEY', 'Anthropic')
   const client = new Anthropic.default({ apiKey })
@@ -1919,44 +1948,53 @@ Use "uncertain" for a Strong's number you cannot identify responsibly.`,
 
 // ── Bible fetch — public domain translations + ESV (if key provided) ──────────
 ipcMain.handle('fetch-bible', async (_, { reference, translation = 'kjv' }) => {
-  const ref = reference.trim()
+  try {
+    const ref = String(reference || '').trim()
+    if (require('./plainread/bible-availability').translationUnavailable(ref, translation)) return { error: 'TRANSLATION_UNAVAILABLE', message: 'YLT is available for the New Testament only. Choose another translation.' }
 
-  // ESV via api.esv.org (requires key)
-  if (translation === 'esv') {
-    const esvKey = requireSecret('ESV_KEY', 'ESV')
-    const params = new URLSearchParams({
-      q: ref,
-      'include-headings': 'false',
-      'include-footnotes': 'false',
-      // Verse numbers stay ON. The outline units in PLAIN READ carry refs like
-      // "vv. 1-7"; without markers in the text there is nothing to align them
-      // to and the highlight can never light. ESV returns them bracketed —
-      // "[1] Paul, a servant..." — which parseVerses trusts on its own.
-      'include-verse-numbers': 'true',
-      'include-short-copyright': 'false',
-      'include-passage-references': 'false',
-      'include-selahs': 'false',
-      'indent-paragraphs': '0',
-      'indent-poetry': 'false',
-    })
-    const res = await fetch(`https://api.esv.org/v3/passage/text/?${params}`, {
-      headers: { Authorization: `Token ${esvKey}` },
-    })
-    if (!res.ok) throw new Error(`ESV API error: ${res.status} ${res.statusText}`)
+    // ESV via api.esv.org (requires key)
+    if (translation === 'esv') {
+      const esvKey = requireSecret('ESV_KEY', 'ESV')
+      const params = new URLSearchParams({
+        q: ref,
+        'include-headings': 'false',
+        'include-footnotes': 'false',
+        // Verse numbers stay ON. The outline units in PLAIN READ carry refs like
+        // "vv. 1-7"; without markers in the text there is nothing to align them
+        // to and the highlight can never light. ESV returns them bracketed —
+        // "[1] Paul, a servant..." — which parseVerses trusts on its own.
+        'include-verse-numbers': 'true',
+        'include-short-copyright': 'false',
+        'include-passage-references': 'false',
+        'include-selahs': 'false',
+        'indent-paragraphs': '0',
+        'indent-poetry': 'false',
+      })
+      const res = await fetch(`https://api.esv.org/v3/passage/text/?${params}`, {
+        headers: { Authorization: `Token ${esvKey}` },
+      })
+      if (!res.ok) throw new Error(`ESV API error: ${res.status} ${res.statusText}`)
+      const data = await res.json()
+      if (!data.passages?.length) throw new Error('No passage found')
+      return data.passages[0].trim()
+    }
+
+    // Public-domain translations via bible-api.com (no key needed)
+    const encoded = encodeURIComponent(ref)
+    const res = await fetch(`https://bible-api.com/${encoded}?translation=${translation}`)
+    if (!res.ok) throw new Error(`Bible API error: ${res.status} ${res.statusText}`)
     const data = await res.json()
-    if (!data.passages?.length) throw new Error('No passage found')
-    return data.passages[0].trim()
+    if (data.error) throw new Error(data.error)
+    const text = (data.text || '').trim().replace(/\n+/g, ' ').replace(/\s+/g, ' ').trim()
+    if (!text) throw new Error('No passage found for that reference')
+    return text
+  } catch (error) {
+    const missingEsv = String(error?.message || '').includes('ESV_TEXT_UNAVAILABLE')
+    return { error: missingEsv ? 'ESV_TEXT_UNAVAILABLE' : 'BIBLE_UNAVAILABLE', message: missingEsv
+      ? 'Add your ESV key in Settings or choose KJV or another public-domain translation.'
+      : /fetch failed|enotfound|econnrefused|network|offline/i.test(String(error?.message || '')) ? 'Cannot reach the internet. Check your connection and try again.'
+      : 'Could not load this Bible passage. Check the reference and your connection, or choose another translation.' }
   }
-
-  // Public-domain translations via bible-api.com (no key needed)
-  const encoded = encodeURIComponent(ref)
-  const res = await fetch(`https://bible-api.com/${encoded}?translation=${translation}`)
-  if (!res.ok) throw new Error(`Bible API error: ${res.status} ${res.statusText}`)
-  const data = await res.json()
-  if (data.error) throw new Error(data.error)
-  const text = (data.text || '').trim().replace(/\n+/g, ' ').replace(/\s+/g, ' ').trim()
-  if (!text) throw new Error('No passage found for that reference')
-  return text
 })
 
 // ── Scholar Chat ──────────────────────────────────────────────────────────────
@@ -2345,6 +2383,8 @@ ipcMain.handle('fetch-commentary', async (_, { reference, passageText, mainTheme
     }
   }
 
+  if (hosted.hostedBaseUrl()) return hostedTool('fetch-commentary', { reference, passageText, mainTheme })
+
   const manifest = loadRetrievalManifest()
   const book = passageBook(reference)
   const hasCoverage = manifest.sources.some(source => source.rightsTier === 'public_domain' && source.bookRanges?.[book])
@@ -2454,6 +2494,7 @@ ${sources.map(source => [
 // ── Eisegesis / Doctrine Check ────────────────────────────────────────────────
 ipcMain.handle('eisegesis-check', async (_, { manuscriptText, passageContext }) => {
   if (!manuscriptText || manuscriptText.trim().length < 60) return { flags: [] }
+  if (hosted.hostedBaseUrl()) return hostedTool('eisegesis-check', { manuscriptText, passageContext })
   // resolveSecret, NOT readSecret. This bypassed the embedded-key fallback, so
   // on a beta build it returned { flags: [] } on EVERY check, for EVERY user,
   // forever — and an empty flag list renders as CLEAN. The watchdog would have
@@ -2477,7 +2518,7 @@ Established meaning from the text analysis:
 - Key clauses: ${(passageContext.phrases ?? []).slice(0, 8).map(p => `[${p.type}] "${p.text.slice(0, 80)}"`).join(' | ')}
 
 SERMON MANUSCRIPT:
-${manuscriptText.slice(0, 4000)}
+${manuscriptText.slice(0, WATCHDOG_MAX_CHARS)}
 
 Identify interpretive problems. Be thorough — flag heresy, theological error, eisegesis, prooftexting, anachronism, word fallacies, and drift. Types:
 - EISEGESIS: Reading modern concepts or the preacher's personal theology INTO the text — not actually there
@@ -2502,6 +2543,7 @@ If no problems exist, return {"flags":[]}.`,
 
 // ── Mission Brief — 5-paragraph OPORD-style sermon summary ───────────────────
 ipcMain.handle('mission-brief', async (_, { analysis, draft }) => {
+  if (hosted.hostedBaseUrl()) return hostedTool('mission-brief', { analysis, draft })
   requireFeature('gen.mission')
   const apiKey = requireSecret('ANTHROPIC_KEY', 'Anthropic')
   const client = new Anthropic.default({ apiKey })
@@ -2548,6 +2590,7 @@ ipcMain.handle('pick-media-file', async () => {
 })
 
 ipcMain.handle('review-delivery', async (_, { fileToken, audioBase64, mimeType, manuscript, reference }) => {
+  if (hosted.hostedBaseUrl()) throw new Error('HOSTED_TOOL_UNAVAILABLE: Delivery review is not available on hosted builds yet. Your recordings stay on this Mac.')
   requireFeature('gen.delivery')
   const openaiKey = requireSecret('OPENAI_KEY', 'OpenAI')
   const apiKey = requireSecret('ANTHROPIC_KEY', 'Anthropic')
@@ -2693,6 +2736,11 @@ ipcMain.handle('open-enquiry', async (_, { subject, body } = {}) => {
     + `&body=${encodeURIComponent(String(body ?? '').slice(0, 2000))}`
   await shell.openExternal(url)
   return { ok: true, to: CHURCH_ENQUIRY_TO }
+})
+
+ipcMain.handle('open-help-video', async (_, url) => {
+  if (!require('./help-video-url.cjs').allowedHelpVideoUrl(url)) throw new Error('That help video link is not allowed.')
+  await shell.openExternal(url)
 })
 
 ipcMain.handle('open-external', async (_, url) => {

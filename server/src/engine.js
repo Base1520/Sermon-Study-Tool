@@ -13,6 +13,7 @@
 
 const path = require('path')
 const Anthropic = require('@anthropic-ai/sdk')
+const { budgetClientFactory } = require('./model-budget')
 
 const ENGINE = path.join(__dirname, '../../electron/plainread')
 const { plainRead, cacheKeyFor } = require(path.join(ENGINE, 'pipeline'))
@@ -190,7 +191,7 @@ async function runPlainRead(db, { analysis: rawAnalysis, requestedReference, lev
       requestedReference,
       ...(level ? { level } : {}),
       apiKey: process.env.ANTHROPIC_API_KEY,
-      createClient: (key) => new Anthropic.default({ apiKey: key, maxRetries: 0 }),
+      createClient: budgetClientFactory('read', apiKey => new Anthropic.default({ apiKey, maxRetries: 0 })),
       cache,
       retry: withHostedRetry,
       parse: parseModelJSON,
@@ -225,7 +226,7 @@ async function runAnalyze(db, { text, reference, accountId, studyId, installId, 
       text,
       reference,
       apiKey: process.env.ANTHROPIC_API_KEY,
-      createClient: (k) => new Anthropic.default({ apiKey: k, maxRetries: 0 }),
+      createClient: budgetClientFactory('analyze', apiKey => new Anthropic.default({ apiKey, maxRetries: 0 })),
       retry: withHostedRetry,
       parse: parseModelJSON,
       onStage,
@@ -283,7 +284,7 @@ async function runQuickStudy(db, { text, reference, translation, accountId, stud
         reference,
         translation,
         apiKey: process.env.ANTHROPIC_API_KEY,
-        createClient: (apiKey) => new Anthropic.default({ apiKey, maxRetries: 0 }),
+        createClient: budgetClientFactory('quick-study', apiKey => new Anthropic.default({ apiKey, maxRetries: 0 })),
         retry: withHostedRetry,
         parse: parseModelJSON,
         onUsage: record,
@@ -341,7 +342,7 @@ async function runGuidedStudy(db, { text, reference, translation, accountId, stu
         reference,
         translation,
         apiKey: process.env.ANTHROPIC_API_KEY,
-        createClient: (apiKey) => new Anthropic.default({ apiKey, maxRetries: 0 }),
+        createClient: budgetClientFactory('guided-study', apiKey => new Anthropic.default({ apiKey, maxRetries: 0 })),
         retry: withHostedRetry,
         parse: parseModelJSON,
         onUsage: record,
@@ -383,7 +384,7 @@ async function runAsk(db, { doc, analysis, question, history, vaultNotes, accoun
     return await askAboutPassage({
       doc, analysis, question, history, vaultNotes,
       apiKey: process.env.ANTHROPIC_API_KEY,
-      createClient: (k) => new Anthropic.default({ apiKey: k, maxRetries: 0 }),
+      createClient: budgetClientFactory('ask', apiKey => new Anthropic.default({ apiKey, maxRetries: 0 })),
       retry: withHostedRetry,
       parse: parseModelJSON,
       onUsage: record,
@@ -410,7 +411,7 @@ async function runSermonAssist(db, { agent, doc, analysis, question, history, ac
       history,
       general,
       apiKey: process.env.ANTHROPIC_API_KEY,
-      createClient: (key) => new Anthropic.default({ apiKey: key, maxRetries: 0 }),
+      createClient: budgetClientFactory(general ? 'sermon-assist-general' : 'sermon-assist-grounded', apiKey => new Anthropic.default({ apiKey, maxRetries: 0 })),
       retry: withHostedRetry,
       onUsage: record,
     })

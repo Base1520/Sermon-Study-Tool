@@ -185,7 +185,8 @@ function validate(input) {
   // need only direct node/bash/tsc steps, so reject control flow, comments,
   // redirects, wrappers, assignments, and other shell syntax fail-closed.
   const safeDirectStep = (step) => (
-    /^(?:node|bash)(?: [A-Za-z0-9_./:@+=-]+)+$/.test(step)
+    /^node (?:--experimental-strip-types )?[A-Za-z0-9_./-]+\.(?:cjs|mjs|js)$/.test(step)
+    || /^bash [A-Za-z0-9_./-]+\.sh$/.test(step)
     || step === 'tsc --noEmit'
   )
   const isSafeDirectChain = (value = '') => {
@@ -469,6 +470,16 @@ check('exiting before the release command chain fails closed', () => {
     'canonical store and release commands run the field-packet contract directly',
   ])
 })
+
+for (const noop of ['node --version', 'node --help', 'node -e process.exit', 'node -p 0', 'node --check scripts/test-round6.cjs']) {
+  check(`no-op ${noop} cannot masquerade as a direct executing step`, () => {
+    const manifest = JSON.parse(canonical.packageJson)
+    manifest['scripts']['test:release'] = noop + ' && ' + manifest['scripts']['test:release']
+    expectFailures({ ...canonical, packageJson: JSON.stringify(manifest) }, [
+      'canonical store and release commands run the field-packet contract directly',
+    ])
+  })
+}
 
 console.log(`\n${passed} passed, ${failed} failed`)
 if (failed) process.exitCode = 1

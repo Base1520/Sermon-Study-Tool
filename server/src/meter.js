@@ -30,10 +30,11 @@
  */
 
 /** Worst case for one study: the analyze fan-out, the document, one retry, the verify pass. */
-const STUDY_RESERVE_USD = 0.75
+const STUDY_RESERVE_USD = 1.30
+const ANALYZE_RESERVE_USD = 2.62
 const QUICK_STUDY_RESERVE_USD = 0.03
-const GUIDED_STUDY_RESERVE_USD = 0.05
-const ASK_RESERVE_USD = 0.08
+const GUIDED_STUDY_RESERVE_USD = 0.10
+const ASK_RESERVE_USD = 0.20
 const GLOBAL_SPEND_LOCK_ID = 15202026
 const modelAdmission = require('./model-admission')
 
@@ -71,14 +72,62 @@ async function withGlobalSpendLock(db, operation) {
   }
 }
 
+// Called only while the global spend transaction lock is held. Usage events
+// supply actual dollars, including uncertain and swept work; only live holds
+// retain ceilings. Never count uncertain actuals a second time.
+async function accountDailySpendLimit(db, accountId, reserveUsd) {
+  if (!accountId) return null
+  const raw = Number(process.env.OPERATOR_ACCOUNT_DAILY_USD_CAP?.trim() || 5)
+  const cap = Number.isFinite(raw) && raw >= 0 ? raw : 5
+  if (cap === 0) return null
+  if (reserveUsd > cap) return { ok: false, reason: 'account-daily-spend-limit', status: 429, body: {
+    error: 'ACCOUNT_RESERVE_EXCEEDS_CAP',
+    message: 'This tool requires more than the account AI spending limit. Waiting will not reset this restriction.',
+  } }
+  const { rows } = await db.query(
+    `SELECT usd, expires_at FROM (
+       SELECT usd, at + interval '24 hours' AS expires_at FROM usage_event
+        WHERE account_id = $1 AND at > now() - interval '24 hours'
+       UNION ALL
+       SELECT reserved_usd AS usd, LEAST(created_at + interval '24 hours', now() + interval '1 minute') AS expires_at
+         FROM study_reservation WHERE account_id = $1
+          AND state = 'held' AND accounting_uncertain = false
+          AND created_at > now() - interval '24 hours'
+       UNION ALL
+       SELECT reserved_usd AS usd, LEAST(created_at + interval '24 hours', now() + interval '1 minute') AS expires_at
+         FROM ask_reservation WHERE account_id = $1
+          AND state = 'held' AND accounting_uncertain = false
+          AND created_at > now() - interval '24 hours'
+     ) AS account_daily_spend ORDER BY expires_at`, [accountId],
+  )
+  let committed = rows.reduce((sum, row) => sum + Number(row.usd), 0)
+  if (committed + reserveUsd <= cap + 1e-9) return null
+  // First expiry that makes this reservation fit (24h if it exceeds the cap).
+  let resetAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString()
+  for (const row of rows) {
+    committed -= Number(row.usd)
+    if (committed + reserveUsd <= cap + 1e-9) { resetAt = new Date(row.expires_at).toISOString(); break }
+  }
+  const hours = Math.max(1, Math.ceil((Date.parse(resetAt) - Date.now()) / 3600000))
+  return { ok: false, reason: 'account-daily-spend-limit', status: 429, body: {
+    error: 'ACCOUNT_DAILY_SPEND_LIMIT', resetAt,
+    message: Date.parse(resetAt) - Date.now() <= 65000
+      ? "AI help is temporarily at today's limit. Recheck in about 1 minute; active requests may still be finishing."
+      : `You've reached today's limit for AI help. It resets in about ${hours} ${hours === 1 ? 'hour' : 'hours'}.`,
+  } }
+}
+
 async function reserveAsk(db, {
   id,
   accountId,
   installId,
   modelRoute = 'ask',
+  reserveUsd = ASK_RESERVE_USD,
+  planStudy = null,
   recurringAccess,
   freeLimit,
   dailyLimit,
+  dailyBucket = 'ask',
   requestHash = null,
 }) {
   return withGlobalSpendLock(db, async (client) => {
@@ -96,6 +145,8 @@ async function reserveAsk(db, {
     if (existingRequest.rows.length) {
       return { ok: false, reason: 'duplicate-request', reservation: existingRequest.rows[0] }
     }
+    const accountLimit = await accountDailySpendLimit(client, accountId, reserveUsd)
+    if (accountLimit) return accountLimit
     const admissionInput = { id, route: modelRoute, accountId, installId }
     const admission = await modelAdmission.check(client, admissionInput)
     if (!admission.ok) {
@@ -106,7 +157,7 @@ async function reserveAsk(db, {
       }
     }
     const ceiling = await ceilingStatus(client)
-    const projected = ceiling.committed + ASK_RESERVE_USD
+    const projected = ceiling.committed + reserveUsd
     const hardLimit = ceiling.ceiling * 1.5
     const freeLimitUsd = ceiling.ceiling * 0.9
     if (projected > hardLimit || (!recurringAccess && projected > freeLimitUsd)) {
@@ -118,9 +169,10 @@ async function reserveAsk(db, {
       const { rows } = await client.query(
         `SELECT COUNT(*)::int AS count FROM ask_reservation
           WHERE account_id = $1
+            AND daily_bucket = $2
             AND state IN ('held', 'settled')
             AND created_at > now() - interval '24 hours'`,
-        [accountId],
+        [accountId, dailyBucket],
       )
       if (Number(rows[0]?.count || 0) >= dailyLimit) {
         return { ok: false, reason: 'daily-limit', used: Number(rows[0]?.count || 0), allowance: dailyLimit }
@@ -149,11 +201,20 @@ async function reserveAsk(db, {
       if (!claimed.rows.length) return { ok: false, reason: 'free-limit', used: freeLimit, allowance: freeLimit }
     }
 
+    // Desktop tools consume one monthly study in the same transaction as the
+    // idempotency claim. Only the Ask row holds dollars (no double reservation).
+    if (planStudy) {
+      const study = await reserveStudy(client, {
+        ...planStudy, accountId, reservationId: id, reserveUsd: 0,
+      })
+      if (!study.ok) return { ...study, reason: 'plan-limit' }
+    }
+
     await client.query(
       `INSERT INTO ask_reservation (
-         id, account_id, install_id, access_kind, reserved_usd, request_hash
-       ) VALUES ($1, $2, $3, $4, $5, $6)`,
-      [id, accountId || null, installId || null, accessKind, ASK_RESERVE_USD, requestHash],
+         id, account_id, install_id, access_kind, reserved_usd, request_hash, daily_bucket
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+      [id, accountId || null, installId || null, accessKind, reserveUsd, requestHash, dailyBucket],
     )
     await modelAdmission.insert(client, admissionInput)
     return { ok: true, id, accessKind, modelAdmissionId: id }
@@ -579,13 +640,20 @@ async function settleStudyReservation(db, { reservationId, actualUsd = 0, accoun
 }
 
 async function holdStudyReservationForReading(db, reservationId) {
-  const { rowCount } = await db.query(
-    `UPDATE study_reservation
-        SET state = 'held', updated_at = now()
-      WHERE id = $1 AND state = 'settled'`,
-    [reservationId],
-  )
-  return rowCount > 0
+  return withGlobalSpendLock(db, async client => {
+    const { rows } = await client.query(
+      `SELECT account_id, reserved_usd FROM study_reservation WHERE id = $1 AND state = 'settled'`,
+      [reservationId],
+    )
+    if (!rows.length) return false
+    const { rowCount } = await client.query(
+      `UPDATE study_reservation
+          SET state = 'held', reserved_usd = $2, created_at = now(), updated_at = now()
+        WHERE id = $1 AND state = 'settled'`,
+      [reservationId, STUDY_RESERVE_USD],
+    )
+    return rowCount > 0
+  })
 }
 
 // 'released' and 'refunded' are terminal (schema.sql) — a reservation in either
@@ -891,38 +959,22 @@ async function committedSpend(db, { hours = 24 } = {}) {
   const studyHeld = await db.query(
     `SELECT COALESCE(SUM(reserved_usd), 0) AS in_flight
        FROM study_reservation
-      WHERE state = 'held'
+      WHERE state = 'held' AND accounting_uncertain = false
         AND updated_at > now() - ($1 || ' minutes')::interval`,
     [RESERVATION_TTL_MINUTES],
   )
   const askHeld = await db.query(
     `SELECT COALESCE(SUM(reserved_usd), 0) AS in_flight
        FROM ask_reservation
-      WHERE state = 'held'
+      WHERE state = 'held' AND accounting_uncertain = false
         AND updated_at > now() - ($1 || ' minutes')::interval`,
     [RESERVATION_TTL_MINUTES],
-  )
-  const uncertainStudies = await db.query(
-    `SELECT COALESCE(SUM(reserved_usd), 0) AS uncertain
-       FROM study_reservation
-      WHERE accounting_uncertain = true
-        AND state <> 'held'
-        AND updated_at > now() - ($1 || ' hours')::interval`,
-    [hours],
-  )
-  const uncertainAsks = await db.query(
-    `SELECT COALESCE(SUM(reserved_usd), 0) AS uncertain
-       FROM ask_reservation
-      WHERE accounting_uncertain = true
-        AND state <> 'held'
-        AND updated_at > now() - ($1 || ' hours')::interval`,
-    [hours],
   )
   const reconciled = Number(spent.rows[0].reconciled)
   const inFlight = Number(held.rows[0].in_flight) +
     Number(studyHeld.rows[0].in_flight) +
     Number(askHeld.rows[0].in_flight)
-  const uncertain = Number(uncertainStudies.rows[0].uncertain) + Number(uncertainAsks.rows[0].uncertain)
+  const uncertain = 0 // recorded actual cost is already included in reconciled
   return { reconciled, inFlight, uncertain, committed: reconciled + inFlight + uncertain }
 }
 
@@ -960,6 +1012,7 @@ async function ceilingStatus(db) {
 }
 
 module.exports = {
+  accountDailySpendLimit,
   reserveStudy,
   withGlobalSpendLock,
   accountAvailableForSpend,
@@ -987,6 +1040,7 @@ module.exports = {
   committedSpend,
   ceilingStatus,
   STUDY_RESERVE_USD,
+  ANALYZE_RESERVE_USD,
   QUICK_STUDY_RESERVE_USD,
   GUIDED_STUDY_RESERVE_USD,
   ASK_RESERVE_USD,

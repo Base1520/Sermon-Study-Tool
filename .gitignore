@@ -37,3 +37,11 @@ store/morning-report-*.md
 # Console completion packets: sensitive working docs, live in the vault; present locally for the release gate, never committed (public repo)
 store/apple-console-completion-packet.md
 store/google-console-completion-packet.md
+
+# Isolated Electron regression profiles
+.pointer-browser-*/
+.round5-browser-*/
+
+.round6-test-tmp/
+
+.server-deploy-stage*/

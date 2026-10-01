@@ -1,3 +1,4 @@
+import { HelpVideo } from '../components/HelpVideo'
 import { useMemo, useRef, useState } from 'react'
 import { askSermonAgent, OperatorApiError } from './api'
 import { copyToClipboard } from './clipboard'
@@ -116,6 +117,7 @@ export function TabletAgentPanel({
     <aside className={`tablet-agent-panel agent-${agent}`}>
       <header>
         <div><span>{meta.icon}</span><section><small>SPECIALIST AGENT</small><strong>{meta.label}</strong></section></div>
+        <HelpVideo feature={agent === 'scholar' ? 'scholar' : 'study-agents'} />
         <button onClick={onClose}>×</button>
       </header>
       {!consented ? <div className="tablet-agent-consent">

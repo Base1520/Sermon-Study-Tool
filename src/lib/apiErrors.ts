@@ -33,12 +33,14 @@ function innerMessage(raw: string): string {
     }
   }
   // Electron prefixes IPC rejections with "Error invoking remote method '...':"
-  return raw.replace(/^Error invoking remote method '[^']*':\s*/, '').trim()
+  return raw.replace(/^Error invoking remote method '[^']*':\s*/, '').replace(/^Error:\s*/, '').trim()
 }
 
 import { OFFER_TAG } from './hostedError'
 
-export function friendlyApiError(err: unknown): FriendlyError {
+export type ErrorSurface = 'tool' | 'analyze' | 'plain-read' | 'ask' | 'group-guide-save'
+
+export function friendlyApiError(err: unknown, surface: ErrorSurface = 'tool'): FriendlyError {
   const rawWithTag =
     typeof err === 'string' ? err
       : (err as any)?.message ? String((err as any).message)
@@ -59,16 +61,40 @@ export function friendlyApiError(err: unknown): FriendlyError {
    */
   const tagAt = rawWithTag.indexOf(OFFER_TAG)
   let raw = rawWithTag
+  let status = (err as any)?.status
+  let code = (err as any)?.code
+  let taggedOffer: any = null
   if (tagAt !== -1) {
     try {
       const offer = JSON.parse(rawWithTag.slice(tagAt + OFFER_TAG.length))
+      taggedOffer = offer
+      status = offer.status ?? status
+      code = offer.error ?? offer.code ?? code
+      if (offer?.error === 'TOOL_DAILY_LIMIT' || offer?.code === 'TOOL_DAILY_LIMIT') return { headline: offer.headline || 'Daily tool limit reached', detail: offer.message || offer.body || 'Try again tomorrow when the daily limit resets.' }
       raw = offer?.headline || offer?.message || offer?.body || 'This part needs a subscription.'
     } catch {
       raw = rawWithTag.slice(0, tagAt).trim() || 'This part needs a subscription.'
     }
   }
 
-  const msg = innerMessage(raw)
+  if (code === 'ACCOUNT_RESERVE_EXCEEDS_CAP') return { headline: 'Tool exceeds the AI spending limit', detail: 'Waiting will not reset this restriction.' }
+  if (code === 'ACCOUNT_DAILY_SPEND_LIMIT') return { headline: 'Daily AI limit reached', detail: innerMessage(String(taggedOffer?.message || raw)) }
+
+  if (tagAt !== -1 && (status === 401 || status === 403)) return { headline: status === 401 ? 'Sign in to your account' : 'Account access required', detail: innerMessage(raw) }
+
+  const msg = /<(!doctype|html|body|pre)[\s>]/i.test(raw) ? 'The server returned an unreadable response. Update the app or contact support.' : innerMessage(raw)
+  const operatorServiceHeadlines: Record<string, string> = {
+    AUTH_UNAVAILABLE: 'Could not verify this device',
+    SERVICE_PAUSED: 'The Operator is paused',
+    FREE_TIER_PAUSED: 'Free studies are paused right now',
+    ACCOUNTING_UNAVAILABLE: 'Could not safely record this result',
+  }
+  if (typeof code === 'string' && operatorServiceHeadlines[code]) {
+    return {
+      headline: taggedOffer?.headline || operatorServiceHeadlines[code],
+      detail: innerMessage(String(taggedOffer?.message || taggedOffer?.body || msg || 'Try again in a moment.')),
+    }
+  }
   const hay = `${raw} ${msg}`.toLowerCase()
 
   // Licensing first. These are not provider failures — nothing is broken, and a
@@ -77,22 +103,10 @@ export function friendlyApiError(err: unknown): FriendlyError {
   // generic matchers below, because "LICENSE_REQUIRED" would otherwise never be
   // reached on a string that happens to contain the word billing.
 
-  /**
-   * A tool that has not moved to the server yet.
-   *
-   * main.js throws this with a NEEDS_OWN_KEY code from requireSecret on a hosted
-   * build. Without a branch here it fell through to the generic "add your key in
-   * Settings" advice — and on a hosted build Settings has no key field, because
-   * the whole point is that the reader never needs one. That is a dead end: the
-   * app telling a man to do something the app does not let him do.
-   */
-  if (hay.includes('needs_own_key') || hay.includes('not on our servers yet')) {
+  if (hay.includes('hosted_tool_unavailable') || hay.includes('needs_own_key') || hay.includes('not on our servers yet')) {
     return {
-      headline: 'This tool is not on our servers yet',
-      detail:
-        'Studying a passage, reading it and asking about it all work without a key — ' +
-        'those run on our servers. This particular tool still calls Anthropic directly, ' +
-        'so it needs your own key. It is on the list to move.',
+      headline: 'This tool is not available on hosted builds yet',
+      detail: 'Your saved work remains available. No API key or settings change is needed. Contact support for availability.',
     }
   }
 
@@ -124,12 +138,11 @@ export function friendlyApiError(err: unknown): FriendlyError {
     }
   }
 
-  if (hay.includes('input_too_large')) {
+  if (hay.includes('input_too_large') || hay.includes('tool input is too large') || hay.includes('request_too_large') || status === 413 || code === 'INPUT_TOO_LARGE' || code === 'REQUEST_TOO_LARGE' || /^(?:error:\s*)?(?:http\s+)?413(?:\s|$)/i.test(msg) || /["']?(?:status|code)["']?\s*[:=]\s*413\b/i.test(raw)) {
     return {
-      headline: 'That passage is too long',
+      headline: 'This tool input is too large',
       detail:
-        'Study one passage at a time rather than a whole book — the reading is built to work ' +
-        'a unit of thought at a time, and it is a better study for it.',
+        surface === 'group-guide-save' ? 'Shorten the edited guide, then try again. Your edits remain on screen.' : 'Shorten the passage or your input, then try again.',
     }
   }
 
@@ -143,7 +156,7 @@ export function friendlyApiError(err: unknown): FriendlyError {
     }
   }
 
-  if (hay.includes('authentication_error') || hay.includes('invalid x-api-key') || hay.includes('401')) {
+  if (hay.includes('authentication_error') || hay.includes('invalid x-api-key') || status === 401 || ['AUTH_REQUIRED', 'authentication_error'].includes(code) || /^(?:HTTP\s+)?401(?:\s|$)/i.test(msg)) {
     return {
       headline: 'That API key is not working',
       detail:
@@ -152,21 +165,23 @@ export function friendlyApiError(err: unknown): FriendlyError {
     }
   }
 
-  if (hay.includes('permission_error') || hay.includes('403')) {
+  if (hay.includes('permission_error') || status === 403 || ['FORBIDDEN', 'permission_error'].includes(code) || /^(?:HTTP\s+)?403(?:\s|$)/i.test(msg)) {
     return {
       headline: 'This key is not allowed to do that',
       detail: 'The key is valid but lacks access to the model this study needs.',
     }
   }
 
-  if (hay.includes('rate_limit') || hay.includes('429')) {
+  if (code === 'MODEL_BUSY' && msg.includes("The server isn't responding. Try again in a minute.")) return { headline: 'Could not finish this tool', detail: msg }
+
+  if (hay.includes('rate_limit') || status === 429 || ['MODEL_BUSY', 'TOOL_DAILY_LIMIT', 'rate_limit_error'].includes(code) || /^(?:HTTP\s+)?429(?:\s|$)/i.test(msg)) {
     return {
       headline: 'Too many requests, too fast',
       detail: 'Give it a minute and try again. Nothing was lost.',
     }
   }
 
-  if (hay.includes('overloaded') || hay.includes('529') || hay.includes('503')) {
+  if (hay.includes('overloaded') || [503, 529].includes(status) || ['HTTP_503', 'HTTP_529', '503', '529', 'overloaded_error'].includes(code) || /^(?:HTTP\s+)?(?:503|529)(?:\s|$)/i.test(msg)) {
     return {
       headline: 'Anthropic is overloaded right now',
       detail: 'This is on their end, not yours. Try again in a moment.',
@@ -175,7 +190,7 @@ export function friendlyApiError(err: unknown): FriendlyError {
 
   if (
     hay.includes('enotfound') || hay.includes('econnrefused') || hay.includes('etimedout') ||
-    hay.includes('fetch failed') || hay.includes('network') || hay.includes('offline')
+    hay.includes('cannot reach the internet') || hay.includes('fetch failed') || hay.includes('network') || hay.includes('offline')
   ) {
     return {
       headline: 'Cannot reach the internet',
@@ -183,12 +198,6 @@ export function friendlyApiError(err: unknown): FriendlyError {
     }
   }
 
-  if (hay.includes('request_too_large') || hay.includes('413')) {
-    return {
-      headline: 'That passage is too long',
-      detail: 'Try a shorter passage — a paragraph or a chapter rather than a whole book.',
-    }
-  }
 
   /* Our own validation, after the retry is spent. Worth naming honestly: the
      tool refused to show something it could not stand behind.
@@ -250,13 +259,13 @@ export function friendlyApiError(err: unknown): FriendlyError {
   }
 
   return {
-    headline: 'Could not finish the reading',
+    headline: surface === 'analyze' ? 'Could not finish the analysis' : surface === 'plain-read' ? 'Could not finish the reading' : surface === 'ask' ? 'Could not answer the question' : 'Could not finish this tool',
     detail: msg || 'Something went wrong and the tool did not get a usable answer.',
   }
 }
 
 /** One-line form, for surfaces that only have room for a string. */
-export function friendlyApiErrorText(err: unknown): string {
-  const f = friendlyApiError(err)
+export function friendlyApiErrorText(err: unknown, surface: ErrorSurface = 'tool'): string {
+  const f = friendlyApiError(err, surface)
   return f.link ? `${f.headline}. ${f.detail} (${f.link})` : `${f.headline}. ${f.detail}`
 }

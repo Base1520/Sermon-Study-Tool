@@ -232,6 +232,10 @@ export default function App() {
      a reassurance that finished work stays, and real plan buttons. Flattening it
      into the generic error string would turn a paywall into a bug report. */
   const [upgradeOffer, setUpgradeOffer] = useState<UpgradeOffer | null>(null)
+  useEffect(() => (window as any).electronAPI?.onHostedToolOffer?.((message: string) => {
+    const offer = offerFromError(message)
+    if (offer) setUpgradeOffer(offer)
+  }), [])
   // What the reader actually typed, kept so the widening notice can be honest
   // about a single verse having been opened out to its paragraph.
   const [requestedRef, setRequestedRef] = useState<string | null>(null)
@@ -301,7 +305,7 @@ export default function App() {
       .catch((e: any) => {
         if (activeStudyToken.current !== studyToken) return
         if (plainRequestRef.current !== requestId) return
-        setPlainError(friendlyApiError(e))
+        setPlainError(friendlyApiError(e, 'plain-read'))
       })
       .finally(() => {
         if (activeStudyToken.current !== studyToken) return
@@ -358,7 +362,7 @@ export default function App() {
           setPlainPartial(null)
           return
         }
-        setPlainError(friendlyApiError(e))
+        setPlainError(friendlyApiError(e, 'plain-read'))
       })
       .finally(() => { if (!cancelled) setPlainLoading(false) })
     return () => {
@@ -648,7 +652,7 @@ export default function App() {
         setLoading(false)
         return
       }
-      const friendly = friendlyApiError(e)
+      const friendly = friendlyApiError(e, 'analyze')
       setError(`${friendly.headline}. ${friendly.detail}`)
       /* The reader view is hidden while that error is up — but the error is
          dismissible, and the reading it was waiting for is never coming. Give
@@ -1160,6 +1164,7 @@ export default function App() {
             )
           )}
 
+          {readerOpen && (analysis as typeof analysis & { warnings?: string[] })?.warnings?.map(warning => <div role="alert" key={warning} style={{ position: 'absolute', top: 8, left: 16, zIndex: 50 }}>{warning}</div>)}
           {/* Tab content */}
           <AnimatePresence mode="wait">
             {/* PLAIN READ — replaces the Desk while the reader mode is on */}

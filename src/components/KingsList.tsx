@@ -1,3 +1,4 @@
+import { HelpVideo } from './HelpVideo'
 import { useState, useMemo } from 'react'
 import { JUDAH_KINGS, ISRAEL_KINGS, King, SpiritualRating } from '../data/kingsData'
 import { PERSON_BIOS } from '../data/personBios'
@@ -137,7 +138,7 @@ export default function KingsList({ width, height }: Props) {
       }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
           <span style={{ fontSize: 8, letterSpacing: '0.18em', color: `${KHAKI}90` }}>♛</span>
-          <span style={{ fontSize: 8, letterSpacing: '0.14em', color: STEEL }}>KINGS OF ISRAEL & JUDAH</span>
+          <span style={{ fontSize: 8, letterSpacing: '0.14em', color: STEEL }}>KINGS OF ISRAEL & JUDAH</span><HelpVideo feature="kings" />
         </div>
         <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
           <span style={{ fontSize: 7, color: `${KHAKI}50`, letterSpacing: '0.1em' }}>

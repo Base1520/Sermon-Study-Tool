@@ -1,3 +1,4 @@
+import { HelpVideo } from './HelpVideo'
 import { useState, useRef } from 'react'
 import { NodeProps } from '@xyflow/react'
 import { VerseHover } from './VerseHover'
@@ -633,6 +634,7 @@ export default function WorshipStructure({ width, height }: Props) {
   const [zoom, setZoom] = useState(1)
   const [isDragging, setIsDragging] = useState(false)
   const drag = useRef<{x:number; y:number; az:number; el:number}|null>(null)
+  const suppressZoneClick = useRef(false)
   const containerRef = useRef<HTMLDivElement>(null)
 
   // Sync rotation into the module-level variable before render
@@ -647,25 +649,32 @@ export default function WorshipStructure({ width, height }: Props) {
   const cfg  = STRUCTURES[structure]
   const zone = selZone ? cfg.zones[selZone] : null
 
-  function onZone(id: string) { setSelZone(selZone === id ? null : id) }
+  function onZone(id: string) { if (suppressZoneClick.current) return; setSelZone(selZone === id ? null : id) }
 
   function onPointerDown(e: React.PointerEvent) {
-    e.preventDefault()
+    if (e.button !== 0) return
+    suppressZoneClick.current = false
     drag.current = {x: e.clientX, y: e.clientY, az, el}
-    setIsDragging(true)
-    containerRef.current?.setPointerCapture(e.pointerId)
   }
   function onPointerMove(e: React.PointerEvent) {
+    if (e.buttons === 0) { drag.current = null; setIsDragging(false); return }
     if (!drag.current) return
     const dx = e.clientX - drag.current.x
     const dy = e.clientY - drag.current.y
+    if (!suppressZoneClick.current && Math.hypot(dx, dy) <= 4) return
+    suppressZoneClick.current = true
+    setIsDragging(true)
+    containerRef.current?.setPointerCapture(e.pointerId)
     setAz(drag.current.az + dx * 0.008)
     setEl(Math.max(0.08, Math.min(1.45, drag.current.el - dy * 0.005)))
+  }
+  function onPointerLeave(e: React.PointerEvent) {
+    if (!containerRef.current?.hasPointerCapture(e.pointerId)) { drag.current = null; setIsDragging(false) }
   }
   function onPointerUp(e: React.PointerEvent) {
     drag.current = null
     setIsDragging(false)
-    containerRef.current?.releasePointerCapture(e.pointerId)
+    if (containerRef.current?.hasPointerCapture(e.pointerId)) containerRef.current.releasePointerCapture(e.pointerId)
   }
 
   function resetView() { setAz(-Math.PI/4); setEl(0.52); setZoom(1) }
@@ -694,7 +703,7 @@ export default function WorshipStructure({ width, height }: Props) {
       }}>
         <div style={{display:'flex',alignItems:'center',gap:10}}>
           <span style={{fontSize:8,letterSpacing:'0.18em',color:`${KHAKI}90`}}>✦</span>
-          <span style={{fontSize:8,letterSpacing:'0.14em',color:STEEL}}>OT WORSHIP STRUCTURES</span>
+          <span style={{fontSize:8,letterSpacing:'0.14em',color:STEEL}}>OT WORSHIP STRUCTURES</span><HelpVideo feature="temple" />
         </div>
         <div style={{display:'flex',alignItems:'center',gap:5}}>
           {([['GATE',gateView],['TOP',topView],['RESET',resetView]] as [string,()=>void][]).map(([lbl,fn])=>(
@@ -735,13 +744,14 @@ export default function WorshipStructure({ width, height }: Props) {
       {/* Diagram — drag to rotate */}
       <div
         ref={containerRef}
-        className="nowheel"
+        className="nowheel nodrag"
         style={{width,height:DIAGRAM_H,background:DEEP_BG,flexShrink:0,overflow:'hidden',
           cursor:isDragging?'grabbing':'grab', touchAction:'none'}}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
         onPointerCancel={onPointerUp}
+        onPointerLeave={onPointerLeave}
         onWheel={onWheel}
       >
         <svg width={width} height={DIAGRAM_H} style={{display:'block',userSelect:'none'}}>

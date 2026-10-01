@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react'
 import { BASE, FONT } from '../theme'
+import { friendlyApiErrorText } from '../lib/apiErrors'
 import { OpsPanel } from './OpsPanel'
 import type { PhrasingAnalysis } from '../types/phrasing'
 
@@ -74,7 +75,7 @@ export function PreachChecklist({ analysis, apiKey, savedDraft, onClose }: Props
       const b = await (window as any).electronAPI.missionBrief({ analysis, draft: savedDraft ?? '', apiKey })
       setBrief(b)
     } catch (e: any) {
-      setBriefError(e?.message ?? 'Brief generation failed')
+      setBriefError(friendlyApiErrorText(e))
     } finally { setBriefLoading(false) }
   }
 
@@ -210,7 +211,7 @@ export function PreachChecklist({ analysis, apiKey, savedDraft, onClose }: Props
             </button>
           )}
           {briefError && (
-            <div style={{ fontSize: 8.5, color: RED, marginTop: 8 }}>⚠ {briefError}</div>
+            <div role="alert" style={{ fontSize: 8.5, color: RED, marginTop: 8 }}>⚠ {briefError}</div>
           )}
           {brief && (
             <div style={{ background: CARD, border: `1px solid ${GOLD}35`, borderRadius: 10, padding: '13px 16px' }}>

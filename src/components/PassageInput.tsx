@@ -1,8 +1,9 @@
+import { normalizeReference } from '../../electron/plainread/bible-reference.mjs'
 import { useState, useEffect } from 'react'
 import { BASE, FONT } from '../theme'
 import { formatReference } from '../lib/reference'
 import { friendlyApiErrorText } from '../lib/apiErrors'
-import { TRANSLATIONS } from '../lib/translations'
+import { TRANSLATIONS, isNewTestament, availableTranslation } from '../lib/translations'
 
 interface Props {
   onAnalyze: (text: string, reference: string) => void
@@ -27,9 +28,7 @@ const EXAMPLE_TEXTS: Record<string, string> = {
   'John 1:1-5': 'In the beginning was the Word, and the Word was with God, and the Word was God. He was in the beginning with God. All things were made through him, and without him was not any thing made that was made. In him was life, and the life was the light of men. The light shines in the darkness, and the darkness has not overcome it.',
 }
 
-function normalizeReference(value: string) {
-  return value.trim().toLowerCase().replace(/\s+/g, ' ')
-}
+
 
 /* `mode` stays on Props — App.tsx passes it and it costs nothing to keep the
    channel open — but it is deliberately NOT read here. The button says SEND IT
@@ -44,6 +43,8 @@ export function PassageInput({ onAnalyze, loading, prefillRef, onPrefillUsed, on
   const [refFocused, setRefFocused]   = useState(false)
   const [textFocused, setTextFocused] = useState(false)
   const [fetchedFor, setFetchedFor]   = useState<string | null>(null)
+
+
 
   const canAnalyze = !loading && !fetching && !!reference.trim()
   const canFetch   = reference.trim().length > 0 && !fetching && !loading
@@ -64,9 +65,11 @@ export function PassageInput({ onAnalyze, loading, prefillRef, onPrefillUsed, on
 
   async function handleFetch(): Promise<string | null> {
     if (!canFetch) return null
+    const selectedTranslation = availableTranslation(translation, reference)
+    setTranslation(selectedTranslation)
     setFetching(true); setFetchError(null)
     try {
-      const result = await (window as any).electronAPI.fetchBible({ reference: reference.trim(), translation, esvKey: esvKey ?? '' })
+      const result = await (window as any).electronAPI.fetchBible({ reference: reference.trim(), translation: selectedTranslation, esvKey: esvKey ?? '' })
       setText(result)
       setFetchedFor(normalizeReference(reference))
       return result
@@ -208,7 +211,8 @@ export function PassageInput({ onAnalyze, loading, prefillRef, onPrefillUsed, on
       {/* Translation selector */}
       <div style={{ display: 'flex', gap: 3, marginBottom: 14, alignItems: 'center' }}>
         {TRANSLATIONS.map(t => {
-          const locked = t.requiresKey && !esvKey
+          const unavailable = !!t.ntOnly && !isNewTestament(reference)
+          const locked = (t.requiresKey && !esvKey) || unavailable
           const active = translation === t.id
           return (
             <button
@@ -216,7 +220,7 @@ export function PassageInput({ onAnalyze, loading, prefillRef, onPrefillUsed, on
               className="trans-btn"
               onClick={() => { if (!locked) setTranslation(t.id) }}
               disabled={locked}
-              title={locked ? 'Add your ESV key in Settings (⚙) to unlock' : t.label}
+              title={unavailable ? 'New Testament only' : locked ? 'Add your ESV key in Settings (⚙) to unlock' : t.label}
               style={{
                 fontFamily: 'JetBrains Mono', fontSize: 7, letterSpacing: '0.1em',
                 padding: '2px 7px',
@@ -227,7 +231,7 @@ export function PassageInput({ onAnalyze, loading, prefillRef, onPrefillUsed, on
                 opacity: locked ? 0.6 : 1,
               }}
             >
-              {t.label}{locked ? ' 🔑' : ''}
+              {t.label}{unavailable ? ' (NT only)' : locked ? ' 🔑' : ''}
             </button>
           )
         })}

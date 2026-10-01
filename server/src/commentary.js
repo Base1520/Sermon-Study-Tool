@@ -62,7 +62,7 @@ async function retrieveCommentary({ reference, passageText, mainTheme }) {
      LIMIT 6;`
 
   try {
-    const { stdout } = await execFileAsync('sqlite3', ['-json', DATABASE, query], { maxBuffer: 1024 * 1024 })
+    const { stdout } = await execFileAsync('sqlite3', ['-readonly', '-json', DATABASE, query], { maxBuffer: 1024 * 1024 })
     const rows = stdout.trim() ? JSON.parse(stdout) : []
     const results = rows.map((row) => ({
       citationId: `SRC:${row.source_id}:${row.chunk_id}`,

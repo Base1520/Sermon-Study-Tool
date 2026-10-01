@@ -1,3 +1,4 @@
+import { HelpVideo } from './HelpVideo'
 import { useState, useRef, useEffect } from 'react'
 import { motion } from 'motion/react'
 import type { PhrasingAnalysis } from '../types/phrasing'
@@ -263,7 +264,7 @@ export function AgentChat({ agentType, analysis, apiKey, onClose, onPushToDraft 
 
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ fontFamily: 'Crimson Pro, serif', fontSize: 15, color: BASE.bone, fontWeight: 500 }}>
-            {meta.label}
+            {meta.label} <HelpVideo feature="study-agents" />
           </div>
           <div style={{ fontFamily: 'JetBrains Mono', fontSize: 7, color: meta.accentColor, letterSpacing: '0.1em', marginTop: 1, opacity: 0.7 }}>
             {meta.subtitle}

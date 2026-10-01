@@ -2,7 +2,7 @@ const crypto = require('crypto')
 const fs = require('fs')
 const path = require('path')
 
-const SCHEMA_VERSION = 'operator-generation-integrity-v10'
+const SCHEMA_VERSION = 'operator-hosted-tools-pricing-v12'
 const SCHEMA_PATH = path.join(__dirname, 'schema.sql')
 
 function readSchemaSql() {

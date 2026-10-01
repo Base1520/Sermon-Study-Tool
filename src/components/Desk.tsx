@@ -1,3 +1,6 @@
+import { HelpVideo } from './HelpVideo'
+import { friendlyApiErrorText } from '../lib/apiErrors'
+import { createWatchdogCache } from '../lib/watchdog'
 import { useMemo, useState, useCallback, useRef, useEffect } from 'react'
 import {
   ReactFlow, ReactFlowProvider, Background, Panel,
@@ -291,28 +294,84 @@ function DraftCardNode({ data }: NodeProps) {
   const { w, h } = useCardDims(CARD_W, CARD_H_BOT)
   const [text, setText] = useState(initialText ?? '')
   const [generating, setGenerating] = useState(false)
+  const [error, setError] = useState<string | null>(null)
   const [stage, setStage] = useState('')
   const [flags, setFlags] = useState<any[]>([])
   const [checking, setChecking] = useState(false)
-  // See SermonDraft.tsx: a check that cannot run must not look like a clean one.
+  // A check that cannot run must not look like a clean one.
   const [watchdogOff, setWatchdogOff] = useState(false)
+  const watchdogCache = useRef(createWatchdogCache())
+  const watchdogIntent = useRef(0)
+  const watchdogUiGeneration = useRef(0)
+  const watchdogContextKey = `${historyId ?? ''}\u0000${analysis?.reference ?? ''}`
+  const watchdogContextRef = useRef(watchdogContextKey)
+  // React Flow reuses the draft-card node across history loads. Invalidate old
+  // async work synchronously during the new render, before passive effects.
+  if (watchdogContextRef.current !== watchdogContextKey) {
+    watchdogContextRef.current = watchdogContextKey
+    watchdogIntent.current += 1
+    watchdogUiGeneration.current += 1
+  }
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const saveRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const histRef = useRef(historyId)
   useEffect(() => { histRef.current = historyId }, [historyId])
+  useEffect(() => {
+    setChecking(false); setFlags([]); setWatchdogOff(false); setError(null)
+    const cancellation = (window as any).electronAPI?.flagManuscript?.({ contentHash: `watchdog-context:${watchdogContextKey}`, watchdogCacheState: 'invalidate', notifyOnly: true })
+    void cancellation?.catch?.(() => {})
+  }, [watchdogContextKey])
 
-  const checkEisegesis = useCallback(async (t: string) => {
-    if (!t.trim() || t.trim().length < 80 || !analysis) return
-    setChecking(true)
+  const checkEisegesis = useCallback(async (t: string, manual = false) => {
+    const intent = ++watchdogIntent.current
+    const contextKey = watchdogContextRef.current
+    if (!t.trim() || t.trim().length < 80 || !analysis) {
+      const generation = ++watchdogUiGeneration.current
+      if (intent === watchdogIntent.current && generation === watchdogUiGeneration.current) setChecking(false)
+      return
+    }
+    const ticket = await watchdogCache.current.begin(t, analysis)
+    // Hashing is asynchronous. A result from an older edit must never overtake
+    // the latest manuscript intent. Only the caller that created the cache
+    // entry may release it.
+    if (intent !== watchdogIntent.current) {
+      if (ticket.state === 'new') watchdogCache.current.finish(ticket.hash, false)
+      return
+    }
+    const generation = ++watchdogUiGeneration.current
+    const ownsCacheEntry = ticket.state === 'new'
+    const notifyOnly = !manual && !ownsCacheEntry
+    const ownsUi = () => intent === watchdogIntent.current && generation === watchdogUiGeneration.current && contextKey === watchdogContextRef.current
+    let success = false
+    if (manual || ticket.state !== 'completed') setChecking(true)
+    setError(null)
     try {
-      const r = await (window as any).electronAPI.flagManuscript({ manuscriptText: t, passageContext: analysis, apiKey })
+      const r = await (window as any).electronAPI.flagManuscript({ manuscriptText: t, passageContext: analysis, apiKey, manual, contentHash: ticket.hash, watchdogCacheState: ticket.state, notifyOnly })
+      if (r?.error === 'WATCHDOG_SUPERSEDED' || r?.error === 'WATCHDOG_CACHED') return
+      success = !r?.error
+      if (!ownsUi()) return
       if (r?.error) { setWatchdogOff(true); setFlags([]) }
       else { setWatchdogOff(false); setFlags(r?.flags ?? []) }
-    } catch { setWatchdogOff(true); setFlags([]) }
-    setChecking(false)
+    } catch (e) {
+      if (ownsUi()) {
+        setWatchdogOff(true); setFlags([]); setError(friendlyApiErrorText(e))
+      }
+    } finally {
+      if (ownsCacheEntry) watchdogCache.current.finish(ticket.hash, success)
+      if (ownsUi()) setChecking(false)
+    }
   }, [apiKey, analysis])
 
   function handleChange(val: string) {
+    // Invalidate an in-flight result as soon as the manuscript changes; do not
+    // wait for the next debounced hash/check to start.
+    watchdogIntent.current += 1
+    watchdogUiGeneration.current += 1
+    setChecking(false)
+    // Cancel any queued automatic check immediately; otherwise an obsolete
+    // eligible draft can spend model work during the next debounce window.
+    const cancellation = (window as any).electronAPI?.flagManuscript?.({ contentHash: `watchdog-edit:${watchdogIntent.current}`, watchdogCacheState: 'invalidate', notifyOnly: true })
+    void cancellation?.catch?.(() => {})
     setText(val); onTextChange?.(val)
     if (debounceRef.current) clearTimeout(debounceRef.current)
     debounceRef.current = setTimeout(() => checkEisegesis(val), 3000)
@@ -323,9 +382,9 @@ function DraftCardNode({ data }: NodeProps) {
   }
 
   async function generate() {
-    setGenerating(true); setStage(DRAFT_STAGES[0])
+    setError(null); setGenerating(true); setStage(DRAFT_STAGES[0])
     const timers = DRAFT_STAGES.slice(1).map((s, i) => setTimeout(() => setStage(s), [15000, 35000, 50000, 70000][i]))
-    try { handleChange(draftToText(await (window as any).electronAPI.draftSermon({ analysis, apiKey }))) } catch { /* silent */ }
+    try { handleChange(draftToText(await (window as any).electronAPI.draftSermon({ analysis, apiKey }))) } catch (e) { setError(friendlyApiErrorText(e)) }
     timers.forEach(clearTimeout); setGenerating(false); setStage('')
   }
 
@@ -344,9 +403,11 @@ function DraftCardNode({ data }: NodeProps) {
           {checking && <span style={{ fontFamily: 'JetBrains Mono', fontSize: 6.5, color: BASE.steel }}>checking…</span>}
           {!checking && watchdogOff && <span title="The eisegesis watchdog is not available on this build; this manuscript has NOT been checked." style={{ fontFamily: 'JetBrains Mono', fontSize: 6.5, color: BASE.khaki, opacity: 0.85 }}>watchdog off</span>}
           {!checking && flagged.length > 0 && <span style={{ fontFamily: 'JetBrains Mono', fontSize: 6.5, color: BASE.red, background: `${BASE.red}12`, border: `1px solid ${BASE.red}30`, borderRadius: 8, padding: '1px 8px' }}>{flagged.length} flag{flagged.length > 1 ? 's' : ''}</span>}
+          <button className="nodrag" disabled={checking || text.trim().length < 80} title={text.trim().length < 80 ? 'Write at least 80 characters before running a flag check.' : 'Check this manuscript for interpretive problems'} onClick={() => checkEisegesis(text, true)} style={{ fontFamily: FONT.display, color: BASE.khaki, background: 'transparent', border: `1px solid ${BASE.khaki}55`, borderRadius: 8, padding: '3px 10px', cursor: text.trim().length < 80 ? 'not-allowed' : 'pointer' }}>FLAG CHECK</button>
           {!generating && <button className="nodrag" onClick={generate} style={{ fontFamily: FONT.display, fontSize: 14, letterSpacing: '0.12em', color: BASE.gold, background: BASE.goldDim, border: `1px solid ${BASE.borderGold}`, borderRadius: 8, padding: '3px 10px', cursor: 'pointer' }}>{text ? '↺ REGENERATE' : '✦ GENERATE DRAFT'}</button>}
         </div>
       </div>
+      {error && <div role="alert" className="nodrag" style={{ color: BASE.red, padding: '10px 16px' }}>{error}</div>}
       {generating && (
         <div className="nodrag" style={{ padding: '24px 18px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12 }}>
           <div style={{ fontFamily: 'JetBrains Mono', fontSize: 7, color: BASE.gold, letterSpacing: '0.14em', textAlign: 'center' }}>{stage}</div>
@@ -472,7 +533,7 @@ function MapCardNode({ data }: NodeProps) {
       <div style={{ width: w, height: h, display: 'flex', flexDirection: 'column', borderRadius: 16, overflow: 'hidden', border: `2px solid ${KHAKI}55`, boxShadow: `0 0 0 1px ${KHAKI}18, 0 12px 32px rgba(0,0,0,0.38), inset 0 1px 0 ${KHAKI}1c`, boxSizing: 'border-box' }}>
         {/* Header */}
         <div style={{ height: headerH, padding: '0 16px', borderBottom: `1px solid ${KHAKI}20`, cursor: 'grab', flexShrink: 0, display: 'flex', alignItems: 'center', gap: 10, background: `#2c3820`, boxSizing: 'border-box' }}>
-          <span style={{ fontFamily: FONT.display, fontSize: 13, color: KHAKI, letterSpacing: '0.1em' }}>⊕ THEATRE OF OPERATIONS</span>
+          <span style={{ fontFamily: FONT.display, fontSize: 13, color: KHAKI, letterSpacing: '0.1em' }}>⊕ THEATRE OF OPERATIONS</span><HelpVideo feature="map" />
           <span style={{ fontFamily: 'JetBrains Mono', fontSize: 6, color: `${KHAKI}55`, letterSpacing: '0.1em' }}>
             {geoReferences.length > 0 ? `${geoReferences.length} LOCATIONS MARKED` : 'ANE · ROMAN WORLD'}
           </span>
@@ -539,7 +600,7 @@ function ParallelCardNode({ data }: NodeProps) {
       <NodeResizer minWidth={520} minHeight={340} handleStyle={hs} lineStyle={ls} />
       <div style={{ width: w, height: h, boxSizing: 'border-box', display: 'flex', flexDirection: 'column', background: 'linear-gradient(168deg, #344126 0%, #2c3820 46%, #232d1a 100%)', border: `2px solid ${BASE.khaki}55`, borderRadius: 16, overflow: 'hidden', boxShadow: `0 0 0 1px ${BASE.khaki}18, 0 12px 32px rgba(0,0,0,0.38), inset 0 1px 0 ${BASE.khaki}1c` }}>
         <div style={{ padding: '12px 18px 10px', borderBottom: `1px solid ${BASE.khaki}20`, display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0, cursor: 'grab', background: `${BASE.khaki}08` }}>
-          <span style={{ fontFamily: FONT.display, fontSize: 13, color: BASE.khaki, letterSpacing: '0.1em' }}>❖ PARALLEL TEXT</span>
+          <span style={{ fontFamily: FONT.display, fontSize: 13, color: BASE.khaki, letterSpacing: '0.1em' }}>❖ PARALLEL TEXT</span><HelpVideo feature="versions" />
           <span style={{ fontFamily: 'Crimson Pro, serif', fontSize: 12, color: BASE.khaki, opacity: 0.6 }}>{reference}</span>
           <div style={{ flex: 1 }} />
           <CloseBtn color={BASE.khaki} />
@@ -921,6 +982,7 @@ function DeskInner({
         .react-flow__pane:active { cursor: grabbing !important; }
       `}</style>
 
+      {(analysis as typeof analysis & { warnings?: string[] }).warnings?.map(warning => <div role="alert" key={warning} style={{ position: 'absolute', top: 8, left: 16, zIndex: 20 }}>{warning}</div>)}
       <ReactFlow
         nodes={nodes} edges={edges}
         onNodesChange={onNodesChange} onEdgesChange={onEdgesChange}

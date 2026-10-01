@@ -1,3 +1,4 @@
+import { HelpVideo } from './HelpVideo'
 import { useState, useMemo, useRef, useCallback, useEffect } from 'react'
 import { PERSON_BIOS } from '../data/personBios'
 import { useNodeId, useStore, useReactFlow, NodeResizer } from '@xyflow/react'
@@ -543,7 +544,7 @@ export function MonarchyCard({ reference, width, height }: Props) {
         background:`${KHAKI}08`, flexShrink:0 }}>
         <div style={{ display:'flex', alignItems:'center', gap:10 }}>
           <span style={{ fontSize:8, letterSpacing:'0.18em', color:`${KHAKI}90` }}>♚</span>
-          <span style={{ fontSize:8, letterSpacing:'0.14em', color: STEEL }}>MONARCHY · EMPIRES · WORLD EVENTS</span>
+          <span style={{ fontSize:8, letterSpacing:'0.14em', color: STEEL }}>MONARCHY · EMPIRES · WORLD EVENTS</span><HelpVideo feature="timeline" />
           {era && (
             <span style={{ fontSize:7.5, color:`${GOLD}bb`, letterSpacing:'0.08em',
               background: BASE.goldDim, border:`1px solid ${BASE.borderGold}`,

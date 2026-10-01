@@ -337,8 +337,8 @@ async function analyzePassage({
     const phrases = parse(phrasesSettled.value)
     const context = parse(contextSettled.value)
     const enrich = enrichSettled.status === 'fulfilled'
-      ? (() => { try { return parse(enrichSettled.value) } catch { return { culturalNotes: [], genre: null } } })()
-      : { culturalNotes: [], genre: null }
+      ? (() => { try { return parse(enrichSettled.value) } catch { return { culturalNotes: [], genre: null, warnings: ['Cultural notes and genre could not be generated for this study.'] } } })()
+      : { culturalNotes: [], genre: null, warnings: ['Cultural notes and genre could not be generated for this study.'] }
 
     result = {
       reference,
@@ -347,6 +347,7 @@ async function analyzePassage({
       phrases: phrases.phrases ?? [],
       outline: context.outline ?? [],
       canonicalContext: context.canonicalContext ?? {},
+      warnings: enrich.warnings ?? [],
       culturalNotes: enrich.culturalNotes ?? [],
       genre: enrich.genre ?? null,
       geoReferences: enrich.geoReferences ?? [],
@@ -374,11 +375,12 @@ async function analyzePassage({
 
     const core = parse(coreSettled.value)
     const enrich = enrichSettled.status === 'fulfilled'
-      ? (() => { try { return parse(enrichSettled.value) } catch { return { culturalNotes: [], genre: null } } })()
-      : { culturalNotes: [], genre: null }
+      ? (() => { try { return parse(enrichSettled.value) } catch { return { culturalNotes: [], genre: null, warnings: ['Cultural notes and genre could not be generated for this study.'] } } })()
+      : { culturalNotes: [], genre: null, warnings: ['Cultural notes and genre could not be generated for this study.'] }
 
     result = {
       ...core,
+      warnings: enrich.warnings ?? [],
       culturalNotes: enrich.culturalNotes ?? [],
       genre: enrich.genre ?? null,
       geoReferences: enrich.geoReferences ?? [],

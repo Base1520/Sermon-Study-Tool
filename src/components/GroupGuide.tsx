@@ -340,7 +340,7 @@ export function GroupGuide({ analysis, plainDoc, apiKey, onClose, onOpenSettings
       setSavedGuide(copyGuide(saved))
       setView('leader')
     } catch (caught: any) {
-      setError(friendlyApiErrorText(caught))
+      setError(friendlyApiErrorText(caught, 'group-guide-save'))
     } finally {
       setBusy(null)
     }
@@ -537,7 +537,7 @@ export function GroupGuide({ analysis, plainDoc, apiKey, onClose, onOpenSettings
           <div style={{ flex: 1, display: 'grid', placeItems: 'center', padding: 30 }}>
             <div style={{ maxWidth: 520, textAlign: 'center' }}>
               <div style={{ color: BASE.red, fontFamily: 'Saira, sans-serif', letterSpacing: '0.12em' }}>GUIDE NOT READY</div>
-              <p style={{ color: BASE.boneMid, fontFamily: 'Inter, system-ui, sans-serif', lineHeight: 1.6, margin: '10px 0 18px' }}>{error}</p>
+              <p role="alert" style={{ color: BASE.boneMid, fontFamily: 'Inter, system-ui, sans-serif', lineHeight: 1.6, margin: '10px 0 18px' }}>{error}</p>
               <div style={{ display: 'flex', justifyContent: 'center', gap: 8 }}>
                 <Button onClick={() => loadOrBuild(true)} primary>TRY AGAIN</Button>
                 {onOpenSettings && <Button onClick={onOpenSettings}>API SETTINGS</Button>}

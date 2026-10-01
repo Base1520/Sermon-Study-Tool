@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom'
 import { useState, useEffect } from 'react'
 import { motion, AnimatePresence } from 'motion/react'
 import type { HistoryEntry } from '../types/phrasing'
@@ -44,7 +45,7 @@ export function HistoryPanel({ onLoad, currentRef }: Props) {
       <button
         onClick={() => setOpen(true)}
         data-tip="PASSAGE HISTORY"
-        className="hud-tip"
+        className="hud-tip no-drag"
         style={{
           width: 34, height: 34, borderRadius: '50%',
           border: `1px solid ${BASE.borderDim}`,
@@ -57,14 +58,14 @@ export function HistoryPanel({ onLoad, currentRef }: Props) {
         ⟳
       </button>
 
-      <AnimatePresence>
+      {createPortal(<AnimatePresence>
         {open && (
           <>
             {/* Backdrop */}
             <motion.div
               initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
               onClick={() => setOpen(false)}
-              style={{ position: 'fixed', inset: 0, zIndex: 40, background: 'rgba(0,0,0,0.5)' }}
+              style={{ position: 'fixed', inset: 0, zIndex: 140, background: 'rgba(0,0,0,0.5)' }}
             />
 
             {/* Drawer */}
@@ -73,7 +74,7 @@ export function HistoryPanel({ onLoad, currentRef }: Props) {
               transition={{ type: 'spring', stiffness: 340, damping: 36 }}
               style={{
                 position: 'fixed', top: 0, right: 0, bottom: 0,
-                width: 320, zIndex: 50,
+                width: 320, zIndex: 150,
                 background: `${BASE.bg}f8`,
                 backdropFilter: 'blur(32px)',
                 WebkitBackdropFilter: 'blur(32px)',
@@ -93,7 +94,7 @@ export function HistoryPanel({ onLoad, currentRef }: Props) {
                     Passages
                   </h2>
                 </div>
-                <button onClick={() => setOpen(false)} style={{
+                <button className="no-drag" onClick={() => setOpen(false)} style={{
                   width: 28, height: 28, borderRadius: '50%',
                   border: `1px solid ${BASE.borderDim}`,
                   background: BASE.goldDim, color: BASE.steel,
@@ -141,7 +142,7 @@ export function HistoryPanel({ onLoad, currentRef }: Props) {
                           {entry.draft && <span style={{ color: BASE.khaki, opacity: 0.6 }}>✦ draft</span>}
                         </div>
                       </div>
-                      <button
+                      <button className="no-drag"
                         onClick={e => del(entry.id, e)}
                         style={{
                           flexShrink: 0, width: 22, height: 22, borderRadius: 6,
@@ -159,7 +160,7 @@ export function HistoryPanel({ onLoad, currentRef }: Props) {
             </motion.div>
           </>
         )}
-      </AnimatePresence>
+      </AnimatePresence>, document.body)}
     </>
   )
 }

@@ -1,3 +1,4 @@
+import { HelpVideo } from './HelpVideo'
 import { BASE, FONT } from '../theme'
 
 // Compact sidebar intel cards — the analysis anchors that deserve to be
@@ -13,7 +14,7 @@ export function IntentCard({ intent }: { intent?: { doing: string; inOrderThat: 
       borderRadius: 10, flexShrink: 0,
     }}>
       <div style={{ fontFamily: FONT.display, fontSize: 12, letterSpacing: '0.12em', color: BASE.gold, marginBottom: 5 }}>
-        AUTHOR'S INTENT
+        AUTHOR'S INTENT <HelpVideo feature="authors-intent" />
       </div>
       <div style={{ fontFamily: FONT.serif, fontSize: 12, color: BASE.bone, lineHeight: 1.55 }}>
         {intent.doing}

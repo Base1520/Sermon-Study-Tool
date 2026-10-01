@@ -1,3 +1,4 @@
+import { HelpVideo } from './HelpVideo'
 import { useState } from 'react'
 import { motion, AnimatePresence } from 'motion/react'
 import type { CulturalNote, CulturalCategory } from '../types/phrasing'
@@ -48,7 +49,7 @@ export function CulturalNotesPanel({ notes, selectedPhraseId, onSelectPhrase }: 
       {/* Header */}
       <div style={{ padding: '10px 18px 8px', display: 'flex', alignItems: 'center', gap: 10 }}>
         <span style={{ fontFamily: 'JetBrains Mono', fontSize: 8, color: BASE.steel, letterSpacing: '0.14em' }}>
-          cultural context
+          cultural context <HelpVideo feature="culture" />
         </span>
         <span style={{
           fontFamily: 'JetBrains Mono', fontSize: 9,

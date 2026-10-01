@@ -1,3 +1,4 @@
+import { isNewTestament } from '../lib/translations'
 import { Capacitor } from '@capacitor/core'
 import type { ChatMessage, PhrasingAnalysis, PlainReadDoc } from '../types/phrasing'
 import {
@@ -283,6 +284,7 @@ async function jsonRequest<T>(path: string, init: RequestInit = {}): Promise<T> 
 }
 
 export async function fetchPassage(reference: string, translation: string) {
+  if (translation === 'ylt' && !isNewTestament(reference)) throw new OperatorApiError(400, { error: 'TRANSLATION_UNAVAILABLE', message: 'YLT is available for the New Testament only. Choose another translation.' })
   const esvKey = translation === 'esv' ? await getEsvKey() : null
   const query = new URLSearchParams({ reference, translation })
   return jsonRequest<PassageResult>(`/v1/passage?${query}`, {

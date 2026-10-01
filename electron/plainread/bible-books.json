@@ -1,0 +1,560 @@
+[
+  {
+    "name": "Genesis",
+    "testament": "OT",
+    "aliases": [
+      "Gen",
+      "Ge",
+      "Gn"
+    ]
+  },
+  {
+    "name": "Exodus",
+    "testament": "OT",
+    "aliases": [
+      "Ex",
+      "Exod",
+      "Exo"
+    ]
+  },
+  {
+    "name": "Leviticus",
+    "testament": "OT",
+    "aliases": [
+      "Lev",
+      "Le",
+      "Lv"
+    ]
+  },
+  {
+    "name": "Numbers",
+    "testament": "OT",
+    "aliases": [
+      "Num",
+      "Nu",
+      "Nm",
+      "Nb"
+    ]
+  },
+  {
+    "name": "Deuteronomy",
+    "testament": "OT",
+    "aliases": [
+      "Deut",
+      "De",
+      "Dt"
+    ]
+  },
+  {
+    "name": "Joshua",
+    "testament": "OT",
+    "aliases": [
+      "Josh",
+      "Jos"
+    ]
+  },
+  {
+    "name": "Judges",
+    "testament": "OT",
+    "aliases": [
+      "Judg",
+      "Jdg",
+      "Jg"
+    ]
+  },
+  {
+    "name": "Ruth",
+    "testament": "OT",
+    "aliases": [
+      "Ru",
+      "Rth"
+    ]
+  },
+  {
+    "name": "1 Samuel",
+    "testament": "OT",
+    "aliases": [
+      "1 Sam",
+      "1 Sa",
+      "1 Sm"
+    ]
+  },
+  {
+    "name": "2 Samuel",
+    "testament": "OT",
+    "aliases": [
+      "2 Sam",
+      "2 Sa",
+      "2 Sm"
+    ]
+  },
+  {
+    "name": "1 Kings",
+    "testament": "OT",
+    "aliases": [
+      "1 Ki",
+      "1 Kgs"
+    ]
+  },
+  {
+    "name": "2 Kings",
+    "testament": "OT",
+    "aliases": [
+      "2 Ki",
+      "2 Kgs"
+    ]
+  },
+  {
+    "name": "1 Chronicles",
+    "testament": "OT",
+    "aliases": [
+      "1 Chr",
+      "1 Chron",
+      "1 Ch"
+    ]
+  },
+  {
+    "name": "2 Chronicles",
+    "testament": "OT",
+    "aliases": [
+      "2 Chr",
+      "2 Chron",
+      "2 Ch"
+    ]
+  },
+  {
+    "name": "Ezra",
+    "testament": "OT",
+    "aliases": [
+      "Ezr"
+    ]
+  },
+  {
+    "name": "Nehemiah",
+    "testament": "OT",
+    "aliases": [
+      "Neh",
+      "Ne"
+    ]
+  },
+  {
+    "name": "Esther",
+    "testament": "OT",
+    "aliases": [
+      "Est",
+      "Esth"
+    ]
+  },
+  {
+    "name": "Job",
+    "testament": "OT",
+    "aliases": [
+      "Jb"
+    ]
+  },
+  {
+    "name": "Psalms",
+    "testament": "OT",
+    "aliases": [
+      "Ps",
+      "Psa",
+      "Pss",
+      "Psalm"
+    ]
+  },
+  {
+    "name": "Proverbs",
+    "testament": "OT",
+    "aliases": [
+      "Prov",
+      "Pro",
+      "Pr"
+    ]
+  },
+  {
+    "name": "Ecclesiastes",
+    "testament": "OT",
+    "aliases": [
+      "Eccl",
+      "Ecc",
+      "Ec"
+    ]
+  },
+  {
+    "name": "Song of Solomon",
+    "testament": "OT",
+    "aliases": [
+      "Song",
+      "Songs",
+      "Canticles"
+    ]
+  },
+  {
+    "name": "Isaiah",
+    "testament": "OT",
+    "aliases": [
+      "Isa",
+      "Is"
+    ]
+  },
+  {
+    "name": "Jeremiah",
+    "testament": "OT",
+    "aliases": [
+      "Jer",
+      "Je",
+      "Jr"
+    ]
+  },
+  {
+    "name": "Lamentations",
+    "testament": "OT",
+    "aliases": [
+      "Lam",
+      "La"
+    ]
+  },
+  {
+    "name": "Ezekiel",
+    "testament": "OT",
+    "aliases": [
+      "Ezek",
+      "Eze",
+      "Ezk"
+    ]
+  },
+  {
+    "name": "Daniel",
+    "testament": "OT",
+    "aliases": [
+      "Dan",
+      "Da",
+      "Dn"
+    ]
+  },
+  {
+    "name": "Hosea",
+    "testament": "OT",
+    "aliases": [
+      "Hos",
+      "Ho"
+    ]
+  },
+  {
+    "name": "Joel",
+    "testament": "OT",
+    "aliases": [
+      "Joe",
+      "Jl"
+    ]
+  },
+  {
+    "name": "Amos",
+    "testament": "OT",
+    "aliases": [
+      "Am"
+    ]
+  },
+  {
+    "name": "Obadiah",
+    "testament": "OT",
+    "aliases": [
+      "Obad",
+      "Ob"
+    ]
+  },
+  {
+    "name": "Jonah",
+    "testament": "OT",
+    "aliases": [
+      "Jon",
+      "Jnh"
+    ]
+  },
+  {
+    "name": "Micah",
+    "testament": "OT",
+    "aliases": [
+      "Mic",
+      "Mi"
+    ]
+  },
+  {
+    "name": "Nahum",
+    "testament": "OT",
+    "aliases": [
+      "Nah",
+      "Na"
+    ]
+  },
+  {
+    "name": "Habakkuk",
+    "testament": "OT",
+    "aliases": [
+      "Hab",
+      "Hb"
+    ]
+  },
+  {
+    "name": "Zephaniah",
+    "testament": "OT",
+    "aliases": [
+      "Zeph",
+      "Zep",
+      "Zp"
+    ]
+  },
+  {
+    "name": "Haggai",
+    "testament": "OT",
+    "aliases": [
+      "Hag",
+      "Hg"
+    ]
+  },
+  {
+    "name": "Zechariah",
+    "testament": "OT",
+    "aliases": [
+      "Zech",
+      "Zec",
+      "Zc"
+    ]
+  },
+  {
+    "name": "Malachi",
+    "testament": "OT",
+    "aliases": [
+      "Mal",
+      "Ml"
+    ]
+  },
+  {
+    "name": "Matthew",
+    "testament": "NT",
+    "aliases": [
+      "Matt",
+      "Mt",
+      "Mat"
+    ]
+  },
+  {
+    "name": "Mark",
+    "testament": "NT",
+    "aliases": [
+      "Mk",
+      "Mar",
+      "Mr"
+    ]
+  },
+  {
+    "name": "Luke",
+    "testament": "NT",
+    "aliases": [
+      "Lk",
+      "Luk",
+      "Lu"
+    ]
+  },
+  {
+    "name": "John",
+    "testament": "NT",
+    "aliases": [
+      "Jn",
+      "Joh",
+      "Jhn"
+    ]
+  },
+  {
+    "name": "Acts",
+    "testament": "NT",
+    "aliases": [
+      "Ac",
+      "Act"
+    ]
+  },
+  {
+    "name": "Romans",
+    "testament": "NT",
+    "aliases": [
+      "Rom",
+      "Ro",
+      "Rm"
+    ]
+  },
+  {
+    "name": "1 Corinthians",
+    "testament": "NT",
+    "aliases": [
+      "1 Cor",
+      "1 Co"
+    ]
+  },
+  {
+    "name": "2 Corinthians",
+    "testament": "NT",
+    "aliases": [
+      "2 Cor",
+      "2 Co"
+    ]
+  },
+  {
+    "name": "Galatians",
+    "testament": "NT",
+    "aliases": [
+      "Gal",
+      "Ga"
+    ]
+  },
+  {
+    "name": "Ephesians",
+    "testament": "NT",
+    "aliases": [
+      "Eph",
+      "Ep"
+    ]
+  },
+  {
+    "name": "Philippians",
+    "testament": "NT",
+    "aliases": [
+      "Phil",
+      "Php",
+      "Pp"
+    ]
+  },
+  {
+    "name": "Colossians",
+    "testament": "NT",
+    "aliases": [
+      "Col",
+      "Co"
+    ]
+  },
+  {
+    "name": "1 Thessalonians",
+    "testament": "NT",
+    "aliases": [
+      "1 Thess",
+      "1 Th",
+      "1 Thes"
+    ]
+  },
+  {
+    "name": "2 Thessalonians",
+    "testament": "NT",
+    "aliases": [
+      "2 Thess",
+      "2 Th",
+      "2 Thes"
+    ]
+  },
+  {
+    "name": "1 Timothy",
+    "testament": "NT",
+    "aliases": [
+      "1 Tim",
+      "1 Ti"
+    ]
+  },
+  {
+    "name": "2 Timothy",
+    "testament": "NT",
+    "aliases": [
+      "2 Tim",
+      "2 Ti"
+    ]
+  },
+  {
+    "name": "Titus",
+    "testament": "NT",
+    "aliases": [
+      "Tit",
+      "Ti"
+    ]
+  },
+  {
+    "name": "Philemon",
+    "testament": "NT",
+    "aliases": [
+      "Philem",
+      "Phlm",
+      "Phm"
+    ]
+  },
+  {
+    "name": "Hebrews",
+    "testament": "NT",
+    "aliases": [
+      "Heb",
+      "He"
+    ]
+  },
+  {
+    "name": "James",
+    "testament": "NT",
+    "aliases": [
+      "Jas",
+      "Jam",
+      "Jm"
+    ]
+  },
+  {
+    "name": "1 Peter",
+    "testament": "NT",
+    "aliases": [
+      "1 Pet",
+      "1 Pe",
+      "1 Pt"
+    ]
+  },
+  {
+    "name": "2 Peter",
+    "testament": "NT",
+    "aliases": [
+      "2 Pet",
+      "2 Pe",
+      "2 Pt"
+    ]
+  },
+  {
+    "name": "1 John",
+    "testament": "NT",
+    "aliases": [
+      "1 Jn",
+      "1 Joh"
+    ]
+  },
+  {
+    "name": "2 John",
+    "testament": "NT",
+    "aliases": [
+      "2 Jn",
+      "2 Joh"
+    ]
+  },
+  {
+    "name": "3 John",
+    "testament": "NT",
+    "aliases": [
+      "3 Jn",
+      "3 Joh"
+    ]
+  },
+  {
+    "name": "Jude",
+    "testament": "NT",
+    "aliases": [
+      "Jud"
+    ]
+  },
+  {
+    "name": "Revelation",
+    "testament": "NT",
+    "aliases": [
+      "Rev",
+      "Re",
+      "Rv"
+    ]
+  }
+]

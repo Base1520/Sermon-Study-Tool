@@ -110,7 +110,7 @@ export function CrossRefArcs({ reference, mainTheme, biblicalThemes, apiKey, onL
           </div>
         )}
         {error && !loading && (
-          <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: 'JetBrains Mono', fontSize: 8, color: '#c07070' }}>
+          <div role="alert" style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: 'JetBrains Mono', fontSize: 8, color: '#c07070' }}>
             ⚠ {error}
           </div>
         )}

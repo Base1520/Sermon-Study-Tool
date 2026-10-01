@@ -1,3 +1,4 @@
+import { HelpVideo } from '../components/HelpVideo'
 import { useEffect, useState } from 'react'
 import type { GuidedStudyDoc, MobileStudyDocument, PassageResult } from './api'
 import { PassageCard } from './QuickStudyDocument'
@@ -67,7 +68,7 @@ export function GuidedStudyDocument({
 
         <section className="mobile-guided-section mobile-guided-situation">
           <div className="mobile-guided-heading">
-            <span>THE ROOM IT WALKED INTO</span>
+            <span>THE ROOM IT WALKED INTO</span><HelpVideo feature="culture" />
             <small>{document.situation.confidence}</small>
           </div>
           <div className="mobile-guided-facts">
@@ -114,7 +115,7 @@ export function GuidedStudyDocument({
         )}
 
         <section className="mobile-guided-section mobile-covenant-panel">
-          <div className="mobile-guided-heading"><span>THE COVENANT PATH</span><small>{activeStep + 1} of 8</small></div>
+          <div className="mobile-guided-heading"><span>THE COVENANT PATH</span><HelpVideo feature="covenant" /><small>{activeStep + 1} of 8</small></div>
           <nav className="mobile-covenant-tabs" aria-label="COVENANT study movements">
             {document.covenant.map((item, index) => (
               <button

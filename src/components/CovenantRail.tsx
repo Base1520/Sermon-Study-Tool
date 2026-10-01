@@ -1,3 +1,4 @@
+import { HelpVideo } from './HelpVideo'
 import { useState, useEffect, useMemo } from 'react'
 import { motion, AnimatePresence } from 'motion/react'
 import { BASE } from '../theme'
@@ -130,7 +131,7 @@ export function CovenantRail({ analysis, savedDraft, onAction }: Props) {
                 </span>
                 <div>
                   <div style={{ fontFamily: 'Saira', fontSize: 19, color: BASE.bone, letterSpacing: '0.04em' }}>
-                    {active.title}
+                    {active.title} <HelpVideo feature="covenant" />
                   </div>
                   <div style={{ fontFamily: 'JetBrains Mono', fontSize: 6.5, color: STATUS_COLOR[statuses[activeIdx]], letterSpacing: '0.16em', marginTop: 2 }}>
                     PHASE {activeIdx + 1} OF 8 · {statuses[activeIdx].toUpperCase()}

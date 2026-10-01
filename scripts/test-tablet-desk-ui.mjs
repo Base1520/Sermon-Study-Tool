@@ -258,6 +258,7 @@ const worshipPath = path.join(srcRoot, 'components', 'WorshipStructure.tsx')
 const worshipSource = fs.readFileSync(worshipPath, 'utf8')
 const worshipModule = compileCommonJs(worshipSource, `${worshipPath}.audit.cjs`, new Map([
   ['./VerseHover', { VerseHover: ({ children }) => children }],
+  ['./HelpVideo', { HelpVideo: () => null }],
 ]))
 check('rendered SVG keeps the legacy 620×500 scene anchor centered at three tile sizes', () => {
   for (const [width, height] of [[620, 578], [726, 596], [480, 430]]) {

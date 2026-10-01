@@ -22,6 +22,8 @@
  */
 
 const crypto = require('crypto')
+const { TOOLS } = require('../plainread/hosted-tools-registry')
+const { projectToolInput } = require('../plainread/hosted-tool-input')
 
 const { DEFAULT_API_URL } = require('./endpoint')
 
@@ -46,35 +48,103 @@ class HostedRefusal extends Error {
   constructor(payload, status) {
     super(payload?.message || payload?.body || payload?.error || 'Upgrade required')
     this.name = 'HostedRefusal'
-    this.code = payload?.error || 'UPGRADE_REQUIRED'
+    this.code = payload?.error || payload?.code || `HTTP_${status}`
     this.status = status
     this.payload = payload
   }
 }
 
 const PENDING_MODEL_REQUESTS_KEY = 'operator-pending-model-requests'
+const MAX_PENDING_MODEL_REQUESTS = 128
+// A persisted id can be shared by concurrent callers for the same payload. Keep
+// it until every in-process caller releases its lease; otherwise the first
+// completion can delete the id while a sibling request is still running, and a
+// third caller can start a second charged job under a new id.
+const pendingRequestLeases = new WeakMap()
+const unscopedPendingRequestLeases = new Map()
+
+function pendingLeaseBook(store) {
+  if ((typeof store === 'object' && store !== null) || typeof store === 'function') {
+    let leases = pendingRequestLeases.get(store)
+    if (!leases) { leases = new Map(); pendingRequestLeases.set(store, leases) }
+    return leases
+  }
+  return unscopedPendingRequestLeases
+}
+
+function readPendingModelRequests(store) {
+  const raw = store?.get(PENDING_MODEL_REQUESTS_KEY, {}) || {}
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
+  return Object.fromEntries(Object.entries(raw).flatMap(([fingerprint, value], legacyIndex) => {
+    // Earlier hosted-tool rounds stored a bare id. Migrate those entries in
+    // place so an update never discards a request that may already be charged.
+    // Object insertion order is the only age signal in that legacy format;
+    // preserve it, but protect untyped entries: their original route is unknown.
+    if (typeof value === 'string' && value) return [[fingerprint, { id: value, updatedAt: Number.MIN_SAFE_INTEGER + legacyIndex, protected: true }]]
+    if (value && typeof value.id === 'string' && value.id && Number.isFinite(value.updatedAt)) {
+      return [[fingerprint, { ...value, protected: value.protected !== false }]]
+    }
+    return []
+  }))
+}
+
+function writePendingModelRequests(store, ledger) {
+  store?.set(PENDING_MODEL_REQUESTS_KEY, ledger)
+}
 
 function pendingModelRequest(store, route, payload) {
   const fingerprint = crypto.createHash('sha256')
     .update(JSON.stringify({ route, payload }))
     .digest('hex')
-  const ledger = { ...(store?.get(PENDING_MODEL_REQUESTS_KEY, {}) || {}) }
-  const id = ledger[fingerprint] || crypto.randomUUID()
-  ledger[fingerprint] = id
-  store?.set(PENDING_MODEL_REQUESTS_KEY, ledger)
+  const ledger = readPendingModelRequests(store)
+  const id = ledger[fingerprint]?.id || crypto.randomUUID()
+  if (!ledger[fingerprint] && Object.keys(ledger).length >= MAX_PENDING_MODEL_REQUESTS) {
+    const candidates = Object.entries(ledger).filter(([, entry]) => entry.settled || entry.protected !== true)
+      .sort((a, b) => Number(!!b[1].settled) - Number(!!a[1].settled) || a[1].updatedAt - b[1].updatedAt)
+    if (!candidates.length) throw new Error('Too many requests in flight. Try again shortly.')
+    delete ledger[candidates[0][0]]
+  }
+  ledger[fingerprint] = { id, updatedAt: Date.now(), protected: route === 'analyze' || TOOLS[route.replace(/^tool:/, '')]?.studyCost > 0 }
+  writePendingModelRequests(store, ledger)
+  const leases = pendingLeaseBook(store)
+  const leaseKey = `${fingerprint}:${id}`
+  let lease = leases.get(leaseKey)
+  if (!lease) {
+    lease = { count: 0, settled: false, ambiguous: false }
+    leases.set(leaseKey, lease)
+  }
+  lease.count++
+  let finished = false
+  function finish(outcome) {
+    if (finished) return
+    finished = true
+    const live = leases.get(leaseKey)
+    if (!live) return
+    if (outcome === 'settled') live.settled = true
+    if (outcome === 'ambiguous') live.ambiguous = true
+    live.count--
+    if (live.count > 0) return
+    leases.delete(leaseKey)
+    // An authoritative success may clear a sibling's transport ambiguity. A
+    // terminal refusal may not: the sibling could still have reached the model.
+    if (!live.settled && live.ambiguous) return
+    const current = readPendingModelRequests(store)
+    if (current[fingerprint]?.id !== id) return
+    delete current[fingerprint]
+    writePendingModelRequests(store, current)
+  }
   return {
     id,
-    clear() {
-      const current = { ...(store?.get(PENDING_MODEL_REQUESTS_KEY, {}) || {}) }
-      delete current[fingerprint]
-      store?.set(PENDING_MODEL_REQUESTS_KEY, current)
-    },
+    settle() { finish('settled') },
+    terminal() { finish('terminal') },
+    ambiguous() { finish('ambiguous') },
   }
 }
 
 function retainPendingRequest(error, { accountingRetry = false } = {}) {
   if (error instanceof HostedRefusal) {
-    return error.code === 'REQUEST_IN_PROGRESS' ||
+    return (error.status >= 500 && error.status < 600 && !['ANALYSIS_FAILED', 'GENERATION_STATE_UNAVAILABLE', 'ASK_FAILED', 'SERMON_ASSIST_FAILED', 'GENERATION_FAILED', 'SERVER_ERROR', 'AUTH_UNAVAILABLE', 'SERVICE_PAUSED', 'FREE_TIER_PAUSED', 'ACCOUNTING_UNAVAILABLE'].includes(error.code)) ||
+      error.code === 'REQUEST_IN_PROGRESS' ||
       (accountingRetry && error.code === 'ACCOUNTING_UNAVAILABLE')
   }
   return error?.name === 'AbortError' || error instanceof TypeError
@@ -158,11 +228,13 @@ async function analyze(store, { text, reference, signal }) {
     }
 
     const body = await readJsonOrText(res)
+    if (res.ok && (!body || typeof body !== 'object' || body.error === 'BAD_RESPONSE')) throw new TypeError('Unreadable server response')
     if (!res.ok) throw new HostedRefusal(body, res.status)
-    pending.clear()
+    pending.settle()
     return { analysis: body.analysis, studyId: body.studyId, cached: body.cached }
   } catch (error) {
-    if (!retainPendingRequest(error, { accountingRetry: true })) pending.clear()
+    if (retainPendingRequest(error, { accountingRetry: true })) pending.ambiguous()
+    else pending.terminal()
     throw error
   }
 }
@@ -365,10 +437,11 @@ async function ask(store, { doc, analysis, studyId, question, history, vaultNote
 
     const body = await readJsonOrText(res)
     if (!res.ok) throw new HostedRefusal(body, res.status)
-    pending.clear()
+    pending.settle()
     return body
   } catch (error) {
-    if (!retainPendingRequest(error)) pending.clear()
+    if (retainPendingRequest(error)) pending.ambiguous()
+    else pending.terminal()
     throw error
   }
 }
@@ -417,12 +490,69 @@ async function sermonAssist(store, { studyId, agent, question, history }) {
 
     const body = await readJsonOrText(res)
     if (!res.ok) throw new HostedRefusal(body, res.status)
-    pending.clear()
+    pending.settle()
     return body
   } catch (error) {
-    if (!retainPendingRequest(error)) pending.clear()
+    if (retainPendingRequest(error)) pending.ambiguous()
+    else pending.terminal()
     throw error
   }
+}
+
+async function tool(store, toolName, rawInput) {
+  const base = hostedBaseUrl()
+  if (!base) throw new Error('tool: OPERATOR_API_URL is not set')
+  const input = projectToolInput(toolName, rawInput)
+  const pending = pendingModelRequest(store, `tool:${toolName}`, input)
+  const spec = TOOLS[toolName]
+  const heavy = spec.studyCost > 0
+  const deadline = Date.now() + (heavy ? 900_000 : spec.timeoutMs * 3)
+  let lastTransient
+  const exhausted = () => new Error("The server isn't responding. Try again in a minute." + (heavy ? " If it finishes, it won't be charged twice" : ''))
+  let failures = 0
+  while (failures < (heavy ? 40 : 3) && Date.now() < deadline) {
+    let retryDelay = 2000
+    const ctl = new AbortController()
+    const timer = setTimeout(() => ctl.abort(), Math.min(spec.timeoutMs, deadline - Date.now()))
+    try {
+      const res = await fetch(`${base}/v1/${encodeURIComponent(toolName)}`, {
+        method: 'POST', headers: headers(store),
+        body: JSON.stringify({ input, requestId: pending.id, aiConsentVersion: AI_PROCESSING_CONSENT_VERSION }),
+        signal: ctl.signal,
+      })
+      const retryAfter = res.headers?.get('retry-after')
+      if (retryAfter != null) {
+        const seconds = Number(retryAfter)
+        const delay = Number.isFinite(seconds) ? seconds * 1000 : Date.parse(retryAfter) - Date.now()
+        if (Number.isFinite(delay)) retryDelay = Math.max(0, delay)
+      }
+      if (res.status === 404) throw new HostedRefusal({ error: 'TOOL_UPDATE_REQUIRED', message: 'This tool needs an app/server update. Update the app or contact support to update the server.' }, 404)
+      if (res.status === 413) throw new HostedRefusal({ error: 'INPUT_TOO_LARGE', message: toolName === 'group-guide-save' ? 'This tool input is too large. Shorten the edited guide, then try again. Your edits remain on screen.' : 'This tool input is too large. Shorten the passage or manuscript, then try again.' }, 413)
+      const body = await readJsonOrText(res)
+      const unreadable = !body || typeof body !== 'object' || body.error === 'BAD_RESPONSE'
+      const serverCode = body?.error || body?.code
+      const structuredServer503 = ['AUTH_UNAVAILABLE', 'SERVICE_PAUSED', 'FREE_TIER_PAUSED', 'ACCOUNTING_UNAVAILABLE'].includes(serverCode)
+      const structuredFailure = ['SERMON_ASSIST_FAILED', 'GENERATION_FAILED', 'SERVER_ERROR'].includes(serverCode) || (res.status === 503 && structuredServer503)
+      if ((res.ok && unreadable) || (res.status >= 500 && res.status < 600 && !structuredFailure)) throw new TypeError('Ambiguous gateway response')
+      if (!res.ok) throw new HostedRefusal(body, res.status)
+      pending.settle()
+      return body
+    } catch (error) {
+      lastTransient = error
+      if (!(error?.status === 409 && error?.code === 'REQUEST_IN_PROGRESS')) failures++
+      const recovering = error instanceof TypeError || error?.name === 'AbortError' || ['REQUEST_IN_PROGRESS', 'MODEL_BUSY'].includes(error?.code)
+      if (!recovering) {
+        if (retainPendingRequest(error, { accountingRetry: true })) pending.ambiguous()
+        else pending.terminal()
+        throw error
+      }
+    } finally { clearTimeout(timer) }
+    if (failures < (heavy ? 40 : 3)) await new Promise(resolve => setTimeout(resolve, Math.max(0, Math.min(retryDelay, deadline - Date.now()))))
+  }
+  pending.ambiguous()
+  if (lastTransient?.code === 'MODEL_BUSY') throw new HostedRefusal({ error: 'MODEL_BUSY', message: exhausted().message }, 429)
+  throw exhausted()
+
 }
 
 /**
@@ -529,6 +659,7 @@ module.exports = {
   plainRead,
   ask,
   sermonAssist,
+  tool,
   me,
   checkout,
   topup,

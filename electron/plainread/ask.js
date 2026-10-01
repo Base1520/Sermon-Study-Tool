@@ -837,7 +837,7 @@ function buildSystemPrompt({ doc, analysis, vaultNotes }) {
     passageText ? passageText : '(the passage text was not available — say so if it matters)',
     '',
     'THE READING THE PERSON IS LOOKING AT (this is your material):',
-    JSON.stringify(groundingDoc(doc) ?? {}, null, 1),
+    JSON.stringify(groundingDoc(doc) ?? {}),
   ]
 
   if (notes.length) {

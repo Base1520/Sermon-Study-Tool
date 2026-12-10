@@ -189,7 +189,7 @@ bash scripts/upload-release-assets-by-id.sh "$REPO" "$RELEASE_ID" "$TAG" "$RELEA
 bash scripts/verify-windows-source-receipt.sh \
   "$REPO" "$RELEASE_ID" "$TAG" "$V" "$WINDOWS_SOURCE_COMMIT"
 gh release edit "$TAG" --repo "$REPO" --verify-tag --draft=false --latest \
-  --title "The Operator $V" --notes "Specialist agent chats now explain clearly when a tool still needs your own key, instead of showing a raw error. Windows auto-update is restored — this is the first release since 1.4.0 that Windows installs can actually receive."
+  --title "The Operator $V" --notes "Every study tool now works out of the box. Word study, sermon draft, eisegesis check, cross-references, commentary, group guides, series synthesis and the mission brief all run on The Operator's servers, so you never need your own API key. Same one free study to start; your plan covers the rest."
 
 echo "--- verifying customer downloads and updater channels ---"
 bash scripts/verify-desktop-release-assets.sh "$REPO" "$V"

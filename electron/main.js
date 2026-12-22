@@ -2537,7 +2537,7 @@ Identify interpretive problems. Be thorough — flag heresy, theological error, 
 Return ONLY valid JSON, no markdown fences:
 {"flags":[{"quotedText":"exact phrase from manuscript, 5-20 words","type":"EISEGESIS|PROOFTEXTING|ANACHRONISM|WORD_FALLACY|DRIFT","severity":"HIGH|MEDIUM|LOW","issue":"one sentence identifying the specific problem","suggestion":"one sentence correction faithful to what the text is actually saying"}]}
 
-Report at most 20 flags, the most serious first. If no problems exist, return {"flags":[]}.`,
+Flag each problem sentence once only, under the single type that fits best; never report the same words twice. Read to the end before answering. Report at most 20 flags, the most serious first. If no problems exist, return {"flags":[]}.`,
       }],
     })
     if (response?.stop_reason === 'max_tokens') throw new Error('The flag check was cut off before it finished.')

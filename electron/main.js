@@ -12,7 +12,7 @@ const {
 } = require('./commentary-contract')
 const { withRetry, parseModelJSON, checkGenerationInput } = require('./plainread/runtime')
 const { createRecorder, summarize } = require('./plainread/usage')
-const { WATCHDOG_MAX_CHARS } = require('./plainread/hosted-tool-input')
+const { WATCHDOG_MAX_CHARS, WATCHDOG_FULL_MAX_CHARS } = require('./plainread/hosted-tool-input')
 // The analysis fan-out lives in the engine, not here, so the hosted server can
 // run the identical calls. This file keeps only what is genuinely the desktop's:
 // the electron-store cache, the history dedupe, the gate and the secret.
@@ -1502,11 +1502,17 @@ ipcMain.handle('profile-save', (_, profile) => {
   store?.set('scholar-profile', profile)
 })
 
+const MAX_SERMON_CHARS = 200000
 ipcMain.handle('profile-add-sermon', (_, { title, text }) => {
   if (!store) return
   const profile = store.get('scholar-profile', INITIAL_PROFILE)
   const sermons = profile.sermons ?? []
-  sermons.unshift({ id: Date.now().toString(), title, text: text.slice(0, 8000), addedAt: new Date().toISOString() })
+  // Kept whole. This used to cut every manuscript at 8,000 characters and say
+  // nothing. Refuse an outsized paste instead of saving part of it.
+  if (text.length > MAX_SERMON_CHARS) {
+    throw new Error(`That manuscript is over ${MAX_SERMON_CHARS.toLocaleString('en-US')} characters. Split it and save each part.`)
+  }
+  sermons.unshift({ id: Date.now().toString(), title, text, addedAt: new Date().toISOString() })
   store.set('scholar-profile', profile)
 })
 
@@ -2506,9 +2512,10 @@ ipcMain.handle('eisegesis-check', async (_, { manuscriptText, passageContext }) 
 
   try {
     const client = new Anthropic.default({ apiKey })
+    const checkedText = manuscriptText.slice(0, WATCHDOG_FULL_MAX_CHARS)
     const response = await client.messages.create({
       model: 'claude-sonnet-4-6',
-      max_tokens: 1500,
+      max_tokens: checkedText.length > WATCHDOG_MAX_CHARS ? 4000 : 1500,
       messages: [{
         role: 'user',
         content: `You are an exegetical watchdog reviewing a sermon manuscript. The passage being preached is ${passageContext.reference}.
@@ -2518,7 +2525,7 @@ Established meaning from the text analysis:
 - Key clauses: ${(passageContext.phrases ?? []).slice(0, 8).map(p => `[${p.type}] "${p.text.slice(0, 80)}"`).join(' | ')}
 
 SERMON MANUSCRIPT:
-${manuscriptText.slice(0, WATCHDOG_MAX_CHARS)}
+${checkedText}
 
 Identify interpretive problems. Be thorough — flag heresy, theological error, eisegesis, prooftexting, anachronism, word fallacies, and drift. Types:
 - EISEGESIS: Reading modern concepts or the preacher's personal theology INTO the text — not actually there
@@ -2530,11 +2537,13 @@ Identify interpretive problems. Be thorough — flag heresy, theological error, 
 Return ONLY valid JSON, no markdown fences:
 {"flags":[{"quotedText":"exact phrase from manuscript, 5-20 words","type":"EISEGESIS|PROOFTEXTING|ANACHRONISM|WORD_FALLACY|DRIFT","severity":"HIGH|MEDIUM|LOW","issue":"one sentence identifying the specific problem","suggestion":"one sentence correction faithful to what the text is actually saying"}]}
 
-If no problems exist, return {"flags":[]}.`,
+Report at most 20 flags, the most serious first. If no problems exist, return {"flags":[]}.`,
       }],
     })
+    if (response?.stop_reason === 'max_tokens') throw new Error('The flag check was cut off before it finished.')
 
-    return parseModelJSON(response)
+    // The reader is told how much was read. Never report more than was sent.
+    return { ...parseModelJSON(response), checkedChars: checkedText.length }
   } catch (e) {
     console.error('[eisegesis-check] error:', e?.message ?? e)
     return { flags: [], error: e?.message }

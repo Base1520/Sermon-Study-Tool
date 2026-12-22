@@ -1,3 +1,4 @@
+import { CheckerRemovals } from './CheckerRemovals'
 import { HelpVideo } from './HelpVideo'
 import { useState, useMemo, useRef, useEffect, useLayoutEffect, lazy, Suspense } from 'react'
 import type { ReactNode } from 'react'
@@ -1354,12 +1355,9 @@ export function PlainReadDocument({
      than being handed a control that promises a highlight and never gives one. */
   const alignable = splitMounted ? splitOk : verses.some(v => v.num !== null)
 
-  // THE CLAIM CHECK IS INVISIBLE. doc.verification is deliberately not read
-  // here and must never be rendered — no footer, no badge, no counter, no
-  // "verifying" spinner. It already did its work upstream: flagged claims were
-  // cut before this document existed, and anything it could not confirm is
-  // already sitting in "What I couldn't answer". The reader waits on nothing
-  // and reads no scorecard. The field stays on the object for logs.
+  // The checker still runs in the background and the reader waits on nothing.
+  // What it REMOVED is shown, closed by default (Cole, 2026-12-21; this reverses
+  // the earlier rule that hid it). Unsettled claims stay in "What I couldn't answer".
 
   return (
     <Shell scrollRef={scrollRef}>
@@ -1958,6 +1956,8 @@ export function PlainReadDocument({
       </Section>
       )}
 
+      {doc && <CheckerRemovals verification={doc.verification} />}
+
       {/* ── Handoff — always. Sensitive passages get the brighter fence. ──── */}
       {doc?.handoff && (
       <div style={{
@@ -1973,14 +1973,6 @@ export function PlainReadDocument({
         </div>
       </div>
       )}
-
-      {/* No verification footer, and no verification anything. See the note
-          where doc.verification is deliberately not read — the checker is
-          background machinery, and the reader sees its results, never its
-          receipts. That holds harder now that the check runs AFTER the reader
-          already has the document: when corrections land they are applied
-          silently, and a step's wording changing under the reader is the
-          accepted cost. Announcing it is not. */}
     </Shell>
   )
 }

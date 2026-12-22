@@ -157,6 +157,9 @@ export default function App() {
   /* Hosted builds bill the subscription server-side; the local key gates below
      must not turn away a signed-in hosted reader who never entered one. */
   const [hostedOn, setHostedOn]   = useState(false)
+  // Delivery review has no hosted service. Offer it only once this build is
+  // known to be a local-key one, so nobody records a sermon it must refuse.
+  const [deliveryReviewOn, setDeliveryReviewOn] = useState(false)
   const [esvKey, setEsvKey]       = useState('')
   const [showKeyModal, setShowKeyModal] = useState(false)
   const [analysis, setAnalysis]   = useState<PhrasingAnalysis | null>(null)
@@ -541,6 +544,7 @@ export default function App() {
     if (!api?.hostedClaim) return
     api.hostedEnabled?.().then((on: boolean) => {
       setHostedOn(!!on)
+      setDeliveryReviewOn(on === false)
       if (!on) return
       api.hostedMe?.().then((state: any) => {
         if (state && !state.anonymous) return   // already carrying a token
@@ -978,12 +982,12 @@ export default function App() {
           {/* Delivery review, final clearance, sermon calendar — the preaching
               apparatus. Fully live in PULPIT, off-screen in PLAIN. */}
           {!plainMode && (<>
-          <button onClick={() => setShowRehearsal(t => !t)} data-tip="DELIVERY REVIEW" className="hud-tip"
+          {deliveryReviewOn && <button onClick={() => setShowRehearsal(t => !t)} data-tip="DELIVERY REVIEW" className="hud-tip"
             style={{ ...iconBtn, ...(showRehearsal ? { color: BASE.gold, borderColor: `${BASE.gold}55` } : {}) }}
             onMouseEnter={e => { (e.currentTarget as HTMLElement).style.color = BASE.gold; (e.currentTarget as HTMLElement).style.borderColor = `${BASE.gold}44` }}
             onMouseLeave={e => { if (!showRehearsal) { (e.currentTarget as HTMLElement).style.color = BASE.steel; (e.currentTarget as HTMLElement).style.borderColor = BASE.borderDim } }}>
             ⏺
-          </button>
+          </button>}
           <button onClick={() => setShowChecklist(t => !t)} data-tip="FINAL CLEARANCE" className="hud-tip"
             style={{ ...iconBtn, ...(showChecklist ? { color: BASE.gold, borderColor: `${BASE.gold}55` } : {}) }}
             onMouseEnter={e => { (e.currentTarget as HTMLElement).style.color = BASE.gold; (e.currentTarget as HTMLElement).style.borderColor = `${BASE.gold}44` }}
@@ -1496,7 +1500,7 @@ export default function App() {
             // PULPIT only. PLAIN keeps every study tool and drops the rest.
             ...(plainMode ? [] : [
               { id: 'checks',   icon: '☑', label: 'Open Pre-Preach Checks',     run: () => setShowChecklist(true) },
-              { id: 'review',   icon: '⏺', label: 'Open Delivery Review',       run: () => setShowRehearsal(true) },
+              ...(deliveryReviewOn ? [{ id: 'review', icon: '⏺', label: 'Open Delivery Review', run: () => setShowRehearsal(true) }] : []),
               { id: 'calendar', icon: '▦', label: 'Open Sermon Calendar',       run: () => setShowCalendar(true) },
               { id: 'series',   icon: '≡', label: 'Open Sermon Series',         run: () => setShowSeries(true) },
               { id: 'hymns',    icon: '♪', label: 'Open Worship Planning',      run: () => setShowHymns(true) },

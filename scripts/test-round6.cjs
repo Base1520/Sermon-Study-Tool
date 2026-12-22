@@ -38,7 +38,7 @@ test('mixed statuses and slow attempts stop at 15 minutes, not 40 fresh timeouts
 test('per-model timeouts are owned by the shared TOOLS registry', () => {
   const { TOOLS } = require('../server/src/hosted-tools')
   assert.equal(TOOLS, require('../electron/plainread/hosted-tools-registry').TOOLS)
-  for (const [name,spec] of Object.entries(TOOLS)) assert.equal(spec.timeoutMs, spec.studyCost ? 180000 : ['word-study','series-synthesize'].includes(name) ? 150000 : 60000)
+  for (const [name,spec] of Object.entries(TOOLS)) assert.equal(spec.timeoutMs, spec.studyCost ? 180000 : ['word-study','series-synthesize'].includes(name) ? 150000 : name === 'eisegesis-check' ? 120000 /* reads a whole manuscript */ : 60000)
 })
 test('M1.3 reconstructed: accepted HTML 504 then replay charges exactly once', async () => {
   const charged = new Set(); let attempts = 0

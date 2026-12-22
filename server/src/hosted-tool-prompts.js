@@ -1,4 +1,4 @@
-const { WATCHDOG_MAX_CHARS } = require('../../electron/plainread/hosted-tool-input')
+const { WATCHDOG_MAX_CHARS, WATCHDOG_FULL_MAX_CHARS } = require('../../electron/plainread/hosted-tool-input')
 // Server-owned prompts copied from the desktop handlers. Client inputs are data only.
 const { parseModelJSON } = require('../../electron/plainread/runtime')
 const { generateGroupGuide, verifyGroupGuideDraft } = require('../../electron/groupguide')
@@ -80,9 +80,10 @@ Use "uncertain" for a Strong's number you cannot identify responsibly.`,
 
   },
   async 'eisegesis-check'({ manuscriptText, passageContext }, client) {
+    const checkedText = manuscriptText.slice(0, WATCHDOG_FULL_MAX_CHARS)
     const response = await client.messages.create({
       model: 'claude-sonnet-4-6',
-      max_tokens: 1500,
+      max_tokens: checkedText.length > WATCHDOG_MAX_CHARS ? 4000 : 1500,
       messages: [{
         role: 'user',
         content: `You are an exegetical watchdog reviewing a sermon manuscript. The passage being preached is ${passageContext.reference}.
@@ -92,7 +93,7 @@ Established meaning from the text analysis:
 - Key clauses: ${(passageContext.phrases ?? []).slice(0, 8).map(p => `[${p.type}] "${p.text.slice(0, 80)}"`).join(' | ')}
 
 SERMON MANUSCRIPT:
-${manuscriptText.slice(0, WATCHDOG_MAX_CHARS)}
+${checkedText}
 
 Identify interpretive problems. Be thorough — flag heresy, theological error, eisegesis, prooftexting, anachronism, word fallacies, and drift. Types:
 - EISEGESIS: Reading modern concepts or the preacher's personal theology INTO the text — not actually there
@@ -104,11 +105,13 @@ Identify interpretive problems. Be thorough — flag heresy, theological error, 
 Return ONLY valid JSON, no markdown fences:
 {"flags":[{"quotedText":"exact phrase from manuscript, 5-20 words","type":"EISEGESIS|PROOFTEXTING|ANACHRONISM|WORD_FALLACY|DRIFT","severity":"HIGH|MEDIUM|LOW","issue":"one sentence identifying the specific problem","suggestion":"one sentence correction faithful to what the text is actually saying"}]}
 
-If no problems exist, return {"flags":[]}.`,
+Report at most 20 flags, the most serious first. If no problems exist, return {"flags":[]}.`,
       }],
     })
+    if (response?.stop_reason === 'max_tokens') throw new Error('The flag check was cut off before it finished.')
 
-    return parseModelJSON(response)
+    // The reader is told how much was read. Never report more than was sent.
+    return { ...parseModelJSON(response), checkedChars: checkedText.length }
   },
   async 'get-cross-refs'({ reference, mainTheme, biblicalThemes }, client) {
   const response = await withRetry(() => client.messages.create({

@@ -1,6 +1,6 @@
 import { HelpVideo } from './HelpVideo'
 import { friendlyApiErrorText } from '../lib/apiErrors'
-import { createWatchdogCache } from '../lib/watchdog'
+import { checkInput, coverageOf, createWatchdogCache, firstDifference, mergeFlags, quoteIn, type WatchdogCoverage, type WatchdogFlag } from '../lib/watchdog'
 import { useMemo, useState, useCallback, useRef, useEffect } from 'react'
 import {
   ReactFlow, ReactFlowProvider, Background, Panel,
@@ -296,7 +296,10 @@ function DraftCardNode({ data }: NodeProps) {
   const [generating, setGenerating] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [stage, setStage] = useState('')
-  const [flags, setFlags] = useState<any[]>([])
+  const [flags, setFlags] = useState<WatchdogFlag[]>([])
+  // How much of the manuscript the last check read. Null means none since the last edit.
+  const [coverage, setCoverage] = useState<WatchdogCoverage | null>(null)
+  const editedAt = useRef(0)
   const [checking, setChecking] = useState(false)
   // A check that cannot run must not look like a clean one.
   const [watchdogOff, setWatchdogOff] = useState(false)
@@ -317,7 +320,7 @@ function DraftCardNode({ data }: NodeProps) {
   const histRef = useRef(historyId)
   useEffect(() => { histRef.current = historyId }, [historyId])
   useEffect(() => {
-    setChecking(false); setFlags([]); setWatchdogOff(false); setError(null)
+    setChecking(false); setFlags([]); setCoverage(null); setWatchdogOff(false); setError(null)
     const cancellation = (window as any).electronAPI?.flagManuscript?.({ contentHash: `watchdog-context:${watchdogContextKey}`, watchdogCacheState: 'invalidate', notifyOnly: true })
     void cancellation?.catch?.(() => {})
   }, [watchdogContextKey])
@@ -330,7 +333,8 @@ function DraftCardNode({ data }: NodeProps) {
       if (intent === watchdogIntent.current && generation === watchdogUiGeneration.current) setChecking(false)
       return
     }
-    const ticket = await watchdogCache.current.begin(t, analysis)
+    const sent = checkInput(t, manual, editedAt.current)
+    const ticket = await watchdogCache.current.begin(sent, analysis)
     // Hashing is asynchronous. A result from an older edit must never overtake
     // the latest manuscript intent. Only the caller that created the cache
     // entry may release it.
@@ -346,15 +350,19 @@ function DraftCardNode({ data }: NodeProps) {
     if (manual || ticket.state !== 'completed') setChecking(true)
     setError(null)
     try {
-      const r = await (window as any).electronAPI.flagManuscript({ manuscriptText: t, passageContext: analysis, apiKey, manual, contentHash: ticket.hash, watchdogCacheState: ticket.state, notifyOnly })
+      const r = await (window as any).electronAPI.flagManuscript({ manuscriptText: sent, passageContext: analysis, apiKey, manual, contentHash: ticket.hash, watchdogCacheState: ticket.state, notifyOnly })
       if (r?.error === 'WATCHDOG_SUPERSEDED' || r?.error === 'WATCHDOG_CACHED') return
       success = !r?.error
       if (!ownsUi()) return
-      if (r?.error) { setWatchdogOff(true); setFlags([]) }
-      else { setWatchdogOff(false); setFlags(r?.flags ?? []) }
+      if (r?.error) { setWatchdogOff(true); setFlags([]); setCoverage(null) }
+      else {
+        setWatchdogOff(false)
+        setCoverage(coverageOf(sent, t.length, r?.checkedChars))
+        setFlags(prior => mergeFlags(prior, r?.flags ?? [], sent, t))
+      }
     } catch (e) {
       if (ownsUi()) {
-        setWatchdogOff(true); setFlags([]); setError(friendlyApiErrorText(e))
+        setWatchdogOff(true); setFlags([]); setCoverage(null); setError(friendlyApiErrorText(e))
       }
     } finally {
       if (ownsCacheEntry) watchdogCache.current.finish(ticket.hash, success)
@@ -368,6 +376,8 @@ function DraftCardNode({ data }: NodeProps) {
     watchdogIntent.current += 1
     watchdogUiGeneration.current += 1
     setChecking(false)
+    setCoverage(null)
+    editedAt.current = firstDifference(text, val)
     // Cancel any queued automatic check immediately; otherwise an obsolete
     // eligible draft can spend model work during the next debounce window.
     const cancellation = (window as any).electronAPI?.flagManuscript?.({ contentHash: `watchdog-edit:${watchdogIntent.current}`, watchdogCacheState: 'invalidate', notifyOnly: true })
@@ -389,7 +399,10 @@ function DraftCardNode({ data }: NodeProps) {
   }
 
   const FLAG_COLORS: Record<string, string> = { EISEGESIS: BASE.red, PROOFTEXTING: '#C49A2E', ANACHRONISM: BASE.khaki, WORD_FALLACY: BASE.moss, DRIFT: BASE.steel }
-  const flagged = flags.filter(f => text.includes(f.quotedText))
+  const flagged = flags.filter(f => f.unplaced || quoteIn(text, f.quotedText))
+  const coverageText = coverage && (coverage.checked >= coverage.total
+    ? 'whole manuscript checked'
+    : `${coverage.checked.toLocaleString()} of ${coverage.total.toLocaleString()} characters checked`)
   const hs = { width: 14, height: 14, borderRadius: 4, background: '#2c3820', border: `1px solid ${BASE.khaki}30` }
   const ls = { border: `1px solid ${BASE.khaki}20` }
 
@@ -397,11 +410,12 @@ function DraftCardNode({ data }: NodeProps) {
     <>
       <NodeResizer minWidth={380} minHeight={200} handleStyle={hs} lineStyle={ls} />
       <div style={{ width: w, height: h, overflow: 'hidden', borderRadius: 16, background: 'linear-gradient(168deg, #344126 0%, #2c3820 46%, #232d1a 100%)', border: `2px solid ${BASE.khaki}55`, boxShadow: `0 0 0 1px ${BASE.khaki}18, 0 12px 32px rgba(0,0,0,0.38), inset 0 1px 0 ${BASE.khaki}1c`, display: 'flex', flexDirection: 'column', boxSizing: 'border-box' }}>
-      <div style={{ padding: '10px 16px', borderBottom: `1px solid ${BASE.khaki}20`, cursor: 'grab', display: 'flex', alignItems: 'center', gap: 10, background: `${BASE.khaki}08`, flexShrink: 0 }}>
+      <div style={{ padding: '10px 16px', borderBottom: `1px solid ${BASE.khaki}20`, cursor: 'grab', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10, background: `${BASE.khaki}08`, flexShrink: 0 }}>
         <span style={{ fontFamily: FONT.display, fontSize: 13, color: BASE.khaki, letterSpacing: '0.1em' }}>SERMON MANUSCRIPT</span>
-        <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 8 }}>
+        <div style={{ marginLeft: 'auto', display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', alignItems: 'center', gap: 8, whiteSpace: 'nowrap' }}>
           {checking && <span style={{ fontFamily: 'JetBrains Mono', fontSize: 6.5, color: BASE.steel }}>checking…</span>}
           {!checking && watchdogOff && <span title="The eisegesis watchdog is not available on this build; this manuscript has NOT been checked." style={{ fontFamily: 'JetBrains Mono', fontSize: 6.5, color: BASE.khaki, opacity: 0.85 }}>watchdog off</span>}
+          {!checking && coverageText && <span role="status" title={coverage!.checked < coverage!.total ? 'The rest has NOT been checked. FLAG CHECK reads up to 60,000 characters at once.' : undefined} style={{ fontFamily: 'Inter, sans-serif', fontSize: 11, color: coverage!.checked < coverage!.total ? BASE.gold : BASE.khaki }}>{coverageText}</span>}
           {!checking && flagged.length > 0 && <span style={{ fontFamily: 'JetBrains Mono', fontSize: 6.5, color: BASE.red, background: `${BASE.red}12`, border: `1px solid ${BASE.red}30`, borderRadius: 8, padding: '1px 8px' }}>{flagged.length} flag{flagged.length > 1 ? 's' : ''}</span>}
           <button className="nodrag" disabled={checking || text.trim().length < 80} title={text.trim().length < 80 ? 'Write at least 80 characters before running a flag check.' : 'Check this manuscript for interpretive problems'} onClick={() => checkEisegesis(text, true)} style={{ fontFamily: FONT.display, color: BASE.khaki, background: 'transparent', border: `1px solid ${BASE.khaki}55`, borderRadius: 8, padding: '3px 10px', cursor: text.trim().length < 80 ? 'not-allowed' : 'pointer' }}>FLAG CHECK</button>
           {!generating && <button className="nodrag" onClick={generate} style={{ fontFamily: FONT.display, fontSize: 14, letterSpacing: '0.12em', color: BASE.gold, background: BASE.goldDim, border: `1px solid ${BASE.borderGold}`, borderRadius: 8, padding: '3px 10px', cursor: 'pointer' }}>{text ? '↺ REGENERATE' : '✦ GENERATE DRAFT'}</button>}
@@ -424,11 +438,14 @@ function DraftCardNode({ data }: NodeProps) {
         </div>
       )}
       {!generating && flagged.length > 0 && (
-        <div className="nowheel nodrag" style={{ borderTop: `1px solid ${BASE.red}22`, padding: '10px 16px', display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 140, overflowY: 'auto' }}>
+        <div className="nowheel nodrag" style={{ borderTop: `1px solid ${BASE.red}22`, padding: '10px 16px', display: 'flex', flexDirection: 'column', gap: 10, maxHeight: 220, overflowY: 'auto' }}>
           {flagged.map((f, i) => (
             <div key={i} style={{ display: 'flex', gap: 8, alignItems: 'flex-start' }}>
-              <span style={{ fontFamily: 'JetBrains Mono', fontSize: 7, color: FLAG_COLORS[f.type] ?? BASE.red, flexShrink: 0, marginTop: 2, letterSpacing: '0.06em' }}>{f.type}</span>
-              <span style={{ fontFamily: 'Crimson Pro, serif', fontSize: 12, color: BASE.boneMid, lineHeight: 1.5 }}>{f.issue}</span>
+              <span style={{ fontFamily: 'JetBrains Mono', fontSize: 7, color: FLAG_COLORS[f.type ?? ''] ?? BASE.red, flexShrink: 0, marginTop: 2, letterSpacing: '0.06em' }}>{f.type}</span>
+              <span style={{ fontFamily: 'Crimson Pro, serif', fontSize: 12, color: BASE.boneMid, lineHeight: 1.5 }}>
+                {f.quotedText && <span style={{ display: 'block', color: BASE.bone, fontStyle: 'italic' }}>“{f.quotedText}”{f.unplaced ? ' (exact wording not found in the manuscript)' : ''}</span>}
+                {f.issue}
+              </span>
             </div>
           ))}
         </div>

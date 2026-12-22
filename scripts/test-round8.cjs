@@ -111,7 +111,7 @@ for (const route of ['analyze','quick-study','guided-study','read','ask','sermon
   }
 })
 test('reserveUsd registry literals are pinned independently', () => {
-  assert.deepEqual(Object.fromEntries(Object.entries(TOOLS).map(([k,v]) => [k,v.reserveUsd])), { 'word-study':.2, 'eisegesis-check':.3, 'get-cross-refs':.4, 'draft-sermon':1.3, 'fetch-commentary':.4, 'group-guide-generate':2.6, 'group-guide-save':1.3, 'series-synthesize':.2, 'mission-brief':.6 })
+  assert.deepEqual(Object.fromEntries(Object.entries(TOOLS).map(([k,v]) => [k,v.reserveUsd])), { 'word-study':.2, 'eisegesis-check':.4, 'get-cross-refs':.4, 'draft-sermon':1.3, 'fetch-commentary':.4, 'group-guide-generate':2.6, 'group-guide-save':1.3, 'series-synthesize':.2, 'mission-brief':.6 })
 })
 test('deploy refuses an in-worktree export before copying', () => {
   assert.throws(() => require('./stage-server-deploy.cjs').stage(path.resolve('.server-deploy-stage-test')), /outside/)

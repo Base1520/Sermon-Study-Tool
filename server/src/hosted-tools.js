@@ -10,7 +10,7 @@ const { TOOLS } = require('../../electron/plainread/hosted-tools-registry')
 function validateInput(tool, input) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('Tool input is required.')
   if (Object.keys(input).some(key => !TOOLS[tool].fields.includes(key))) throw new Error('Unsupported tool input field.')
-  if (Buffer.byteLength(JSON.stringify(input)) > 60_000) {
+  if (Buffer.byteLength(JSON.stringify(input)) > (TOOLS[tool].maxInputBytes ?? 60_000)) {
     const error = new Error('That tool input is too large. Use a shorter passage or manuscript.')
     error.code = 'INPUT_TOO_LARGE'
     throw error

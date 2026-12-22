@@ -189,7 +189,7 @@ bash scripts/upload-release-assets-by-id.sh "$REPO" "$RELEASE_ID" "$TAG" "$RELEA
 bash scripts/verify-windows-source-receipt.sh \
   "$REPO" "$RELEASE_ID" "$TAG" "$V" "$WINDOWS_SOURCE_COMMIT"
 gh release edit "$TAG" --repo "$REPO" --verify-tag --draft=false --latest \
-  --title "The Operator $V" --notes "Every study tool now works out of the box. Word study, sermon draft, eisegesis check, cross-references, commentary, group guides, series synthesis and the mission brief all run on The Operator's servers, so you never need your own API key. Same one free study to start; your plan covers the rest."
+  --title "The Operator $V" --notes "See what the checker removed. When a study's own claim check takes something out of a reading, the reading now says so and shows why. FLAG CHECK now reads your whole sermon manuscript, up to 60,000 characters, and tells you how much it checked. Sermons you save to your library are kept in full; if one was cut short by an earlier version, add it again. Delivery Review is hidden for now because it could not run in this version."
 
 echo "--- verifying customer downloads and updater channels ---"
 bash scripts/verify-desktop-release-assets.sh "$REPO" "$V"

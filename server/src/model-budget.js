@@ -15,7 +15,7 @@ const PLANS = {
   'draft-sermon': { searchUsd: .06, calls: 3, bytes: 150000, outputUsd: (4096 * 25 + 4096 * 15) / 1e6, reserve: 1.30 },
   'series-synthesize': { calls: 1, bytes: 23000, outputUsd: .05, reserve: .20 },
   'word-study': { calls: 1, bytes: 24000, outputUsd: .045, reserve: .20 },
-  'eisegesis-check': { calls: 1, bytes: 60000, outputUsd: .0225, reserve: .30, model: 'claude-sonnet-4-6' },
+  'eisegesis-check': { calls: 1, bytes: 90000, outputUsd: .06, reserve: .40, model: 'claude-sonnet-4-6' },
   'get-cross-refs': { calls: 1, bytes: 60000, outputUsd: .00768, reserve: .40, model: 'claude-sonnet-4-6' },
   'fetch-commentary': { calls: 1, bytes: 60000, outputUsd: .03, reserve: .40, model: 'claude-sonnet-4-6' },
   'mission-brief': { calls: 1, bytes: 60000, outputUsd: .021, reserve: .60, model: 'claude-sonnet-4-6' },

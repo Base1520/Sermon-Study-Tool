@@ -39,6 +39,7 @@ const FIELD: React.CSSProperties = {
 
 export function ScholarProfile({ isOpen, onClose }: Props) {
   const [profile, setProfile] = useState<Profile | null>(null)
+  const [addError, setAddError] = useState<string | null>(null)
   const [tab, setTab] = useState<'profile' | 'sermons' | 'insights'>('profile')
   const [saving, setSaving] = useState(false)
 
@@ -93,8 +94,15 @@ export function ScholarProfile({ isOpen, onClose }: Props) {
 
   async function addSermon() {
     if (!addTitle.trim() || !addText.trim()) return
-    setAdding(true)
-    await (window as any).electronAPI.profileAddSermon({ title: addTitle.trim(), text: addText.trim() })
+    setAdding(true); setAddError(null)
+    try {
+      await (window as any).electronAPI.profileAddSermon({ title: addTitle.trim(), text: addText.trim() })
+    } catch (e: any) {
+      // Keep the pasted text on screen: a failed save must not eat a sermon.
+      setAddError(String(e?.message ?? 'That sermon could not be saved.').replace(/^Error invoking remote method '[^']+': (Error: )?/, ''))
+      setAdding(false)
+      return
+    }
     const updated = await (window as any).electronAPI.profileGet()
     setProfile(updated)
     setSermonTotal(updated.sermons?.length ?? 0)
@@ -247,6 +255,11 @@ export function ScholarProfile({ isOpen, onClose }: Props) {
                     <div style={{ fontFamily: 'JetBrains Mono', fontSize: 7, color: BASE.steel, letterSpacing: '0.08em' }}>
                       {new Date(selectedSermon.addedAt).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' })}
                     </div>
+                    {selectedSermon.text?.length === 8000 && (
+                      <div style={{ fontFamily: 'Crimson Pro, serif', fontSize: 14, color: BASE.gold, lineHeight: 1.5 }}>
+                        This sermon was probably cut short. Versions before 1.5.1 saved only the first 8,000 characters. Add the full manuscript again to keep all of it.
+                      </div>
+                    )}
                     <div style={{
                       fontFamily: 'Crimson Pro, serif', fontSize: 13.5, color: BASE.boneMid,
                       lineHeight: 1.75, whiteSpace: 'pre-wrap',
@@ -305,6 +318,7 @@ export function ScholarProfile({ isOpen, onClose }: Props) {
                             placeholder="Paste the full sermon text here…"
                             rows={6} style={FIELD} />
                         </div>
+                        {addError && <div role="alert" style={{ fontFamily: 'Crimson Pro, serif', fontSize: 14, color: BASE.gold }}>{addError}</div>}
                         <button onClick={addSermon} disabled={adding || !addTitle.trim() || !addText.trim()} style={{
                           padding: '9px 0', borderRadius: 8, cursor: 'pointer',
                           background: BASE.goldMid, border: `1px solid ${BASE.borderGold}`,
@@ -358,11 +372,11 @@ export function ScholarProfile({ isOpen, onClose }: Props) {
                 ) : (
                   <>
                     <div style={{ fontFamily: 'Crimson Pro, serif', fontSize: 13, color: BASE.steel, lineHeight: 1.6 }}>
-                      Things the agents have learned about you from your conversations. Grows automatically as you use Scholar Chat.
+                      Insights saved to your profile from earlier conversations. New ones are not being added in this version.
                     </div>
                     {profile.learnedInsights?.length === 0 ? (
                       <div style={{ fontFamily: 'Crimson Pro, serif', fontSize: 13, color: BASE.steel, fontStyle: 'italic', marginTop: 8, opacity: 0.6 }}>
-                        No insights yet — use the Scholar or agent chats and they'll start learning your instincts.
+                        No insights saved.
                       </div>
                     ) : (
                       <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>

@@ -12,12 +12,15 @@ function hooks() {
 }
 const errors = { exports: {}, require: () => ({ OFFER_TAG: '__OPERATOR_OFFER__' }) }
 vm.runInNewContext(compile(fs.readFileSync('src/lib/apiErrors.ts','utf8')), errors)
+// The tile's real helpers, so a new one can never be missing from this scope.
+const watchdog = { exports: {}, require: () => require('../electron/plainread/watchdog-input.json') }
+vm.runInNewContext(compile(fs.readFileSync('src/lib/watchdog.ts','utf8')), watchdog)
 function draft(api, initialText = 'Manuscript '.repeat(12), watchdogCache = { begin: async () => ({ hash: 'test-hash', state: 'new' }), finish() {} }) {
   const source = fs.readFileSync('src/components/Desk.tsx','utf8')
   const start = source.indexOf('function DraftCardNode('), end = source.indexOf('\n// ──', start)
   const h = hooks()
   const scope = { ...h, exports: {}, require: () => ({ jsx, jsxs: jsx }), useCardDims: () => ({ w: 600,h: 500 }), CARD_W: 600, CARD_H_BOT: 500, BASE: {}, FONT: {}, NodeResizer: 'resizer',
-    createWatchdogCache: () => watchdogCache, friendlyApiErrorText: errors.exports.friendlyApiErrorText,
+    ...watchdog.exports, createWatchdogCache: () => watchdogCache, friendlyApiErrorText: errors.exports.friendlyApiErrorText,
     DRAFT_STAGES: ['Starting'], draftToText: String, setTimeout: () => 0, clearTimeout() {}, window: { electronAPI: api } }
   vm.runInNewContext(compile(source.slice(start,end) + '\nexports.render = DraftCardNode'), scope)
   return () => { h.reset(); return scope.exports.render({ data: { initialText, analysis: { reference: 'John 1' } } }) }

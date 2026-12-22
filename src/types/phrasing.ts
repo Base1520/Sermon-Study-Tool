@@ -269,11 +269,12 @@ export interface PlainReadVerificationNote {
 
 /**
  * The claim-check record, written by electron/plainread/verify.js.
+ * 'pending' means the background check is still running.
  * 'skipped' means the pass was deliberately not run; 'failed' means it broke
  * and the document is unchecked. Neither is an error the reader must action.
  */
 export interface PlainReadVerification {
-  status: 'ok' | 'skipped' | 'failed'
+  status: 'ok' | 'pending' | 'skipped' | 'failed'
   model: string | null
   promptVersion: number
   checked: number
@@ -404,10 +405,9 @@ export interface AnalysisProgress {
  * accepts when they do — either a document directly, or a document wrapped with
  * the reference it belongs to.
  *
- * THE CHECKER IS INVISIBLE. Nothing on this type may become a badge, a tick, a
- * toast, or a footer. A corrected document replaces the one on screen silently.
- * The reader may see a step's wording change; the reader may never be told that
- * a check happened. `verification` already rides on PlainReadDoc for logs.
+ * A corrected document replaces the one on screen without a toast or a badge.
+ * What the checker removed, and why, is listed by CheckerRemovals from
+ * `verification`, closed by default (Cole, 2026-12-21).
  *
  * THE CHANNEL NOW EXISTS. electron/preload.js exposes it as
  * `onPlainReadVerified(cb)` over the 'plain-read-verified' event, and this is

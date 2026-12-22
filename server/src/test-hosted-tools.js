@@ -150,7 +150,8 @@ test('moved prompt operations preserve models and response shapes', async () => 
     const calls = []
     const result = await operations[tool](payloads[tool], { messages: { create: async params => { calls.push(params); return { content: [{ type: 'text', text: '{"result":true}' }] } } } })
     assert.deepEqual(calls.map(call => call.model), models)
-    assert.deepEqual(result, { result: true })
+    // The flag check also reports how much of the manuscript it read.
+    assert.deepEqual(result, tool === 'eisegesis-check' ? { result: true, checkedChars: payloads[tool].manuscriptText.length } : { result: true })
     assert.ok(calls.every(call => call.messages[0].content.length > 0))
     if (tool === 'draft-sermon') {
       assert.equal(calls.filter(c => c.tools).length, 0)

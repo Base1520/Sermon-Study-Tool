@@ -26,12 +26,14 @@ function loadDeskCheck(api, cache = exportsCache.createWatchdogCache()) {
   const start = source.indexOf('const checkEisegesis = useCallback(')
   const end = source.indexOf('\n  }, [', start)
   const body = source.slice(start, end) + '\n  })'
-  const ui = { checking: false, error: null, off: false, flags: [] }
+  const ui = { checking: false, error: null, off: false, flags: [], coverage: null }
   const scope = {
     watchdogCache: { current: cache }, watchdogIntent: { current: 0 }, watchdogUiGeneration: { current: 0 }, watchdogContextRef: { current: 'history-a\u0000John 3:16' },
     analysis: { reference: 'John 3:16' }, apiKey: '', useCallback: fn => fn,
     setChecking: value => { ui.checking = value }, setError: value => { ui.error = value },
-    setWatchdogOff: value => { ui.off = value }, setFlags: value => { ui.flags = value },
+    setWatchdogOff: value => { ui.off = value }, setFlags: value => { ui.flags = typeof value === 'function' ? value(ui.flags) : value },
+    setCoverage: value => { ui.coverage = value }, editedAt: { current: 0 },
+    checkInput: exportsCache.checkInput, coverageOf: exportsCache.coverageOf, mergeFlags: exportsCache.mergeFlags,
     friendlyApiErrorText: error => String(error?.message || error),
     window: { electronAPI: api },
   }
@@ -69,10 +71,10 @@ for (const [file, callback] of [['Desk', 'checkEisegesis']]) {
   })
 }
 
-test('hash covers exactly the projected server input, including the 4000-character boundary', async () => {
+test('hash covers exactly the projected server input, including the full-manuscript boundary', async () => {
   const cache = exportsCache.createWatchdogCache()
   const { projectToolInput } = require('../electron/plainread/hosted-tool-input')
-  const text = 'x'.repeat(require('../electron/plainread/hosted-tool-input').WATCHDOG_MAX_CHARS)
+  const text = 'x'.repeat(require('../electron/plainread/hosted-tool-input').WATCHDOG_FULL_MAX_CHARS)
   const context = { reference: 'John 3:16', mainTheme: 'Love', phrases: Array.from({ length: 10 }, () => ({ type: 'subject', text: 'a'.repeat(90), unused: true })), unused: 1 }
   const first = await cache.begin(text + 'tail', context)
   const expected = require('node:crypto').createHash('sha256').update(JSON.stringify(projectToolInput('eisegesis-check', { manuscriptText: text, passageContext: context }))).digest('hex')
@@ -289,17 +291,46 @@ test('edit invalidation cancels queued automatic work before the active request 
   assert.equal(ipcPayloads.length, 1, 'invalidated queued content must never reach IPC')
 })
 test('server prompt uses the same exported watchdog input limit as wire and cache', async () => {
-  const { WATCHDOG_MAX_CHARS, projectToolInput } = require('../electron/plainread/hosted-tool-input')
+  const { WATCHDOG_FULL_MAX_CHARS, projectToolInput } = require('../electron/plainread/hosted-tool-input')
   const { operations } = require('../server/src/hosted-tool-prompts')
-  const input = { manuscriptText: 'x'.repeat(WATCHDOG_MAX_CHARS - 1) + 'ZTAIL', passageContext: { reference: 'John 3' } }
+  const input = { manuscriptText: 'x'.repeat(WATCHDOG_FULL_MAX_CHARS - 1) + 'ZTAIL', passageContext: { reference: 'John 3' } }
   let prompt
   await operations['eisegesis-check'](input, { messages: { create: async args => { prompt = args.messages[0].content; return { content: [{ type: 'text', text: '{"flags":[]}' }] } } } })
   const projected = projectToolInput('eisegesis-check', input).manuscriptText
-  assert.equal(projected.length, WATCHDOG_MAX_CHARS)
+  assert.equal(projected.length, WATCHDOG_FULL_MAX_CHARS)
   assert.equal(prompt.split('SERMON MANUSCRIPT:\n')[1].split('\n\nIdentify')[0], projected)
 })
 test('local desktop watchdog imports the shared limit instead of a private 4000 literal', () => {
   const source = fs.readFileSync('electron/main.js', 'utf8')
-  assert.match(source, /const \{ WATCHDOG_MAX_CHARS \} = require\('\.\/plainread\/hosted-tool-input'\)/)
-  assert.match(source, /manuscriptText\.slice\(0, WATCHDOG_MAX_CHARS\)/)
+  assert.match(source, /const \{ WATCHDOG_MAX_CHARS, WATCHDOG_FULL_MAX_CHARS \} = require\('\.\/plainread\/hosted-tool-input'\)/)
+  assert.match(source, /manuscriptText\.slice\(0, WATCHDOG_FULL_MAX_CHARS\)/)
+})
+
+test('the button sends the whole manuscript; typing sends only the part around the edit', async () => {
+  const sent = []
+  const { check, scope, ui } = loadDeskCheck({ flagManuscript: async p => { sent.push(p.manuscriptText); return { flags: [], checkedChars: p.manuscriptText.length } } })
+  const text = Array.from({ length: 2600 }, (_, i) => `Sentence number ${i}.`).join(' ')
+  assert.ok(text.length > 50000 && text.length < 60000)
+  scope.editedAt.current = 30000
+  await check(text)
+  assert.equal(sent[0].length, 4000)
+  assert.equal(sent[0], text.slice(29000, 33000), 'the window must contain the edit')
+  assert.deepEqual({ ...ui.coverage }, { checked: 4000, total: text.length })
+  await check(text, true)
+  assert.equal(sent[1], text)
+  assert.deepEqual({ ...ui.coverage }, { checked: text.length, total: text.length })
+})
+test('an un-updated server is never credited with a full check', async () => {
+  const { check, ui } = loadDeskCheck({ flagManuscript: async () => ({ flags: [] }) })
+  const text = 'A sermon sentence. '.repeat(2000)
+  await check(text, true)
+  assert.deepEqual({ ...ui.coverage }, { checked: 4000, total: text.length })
+})
+test('a partial check keeps findings outside its window, and a misquoted finding is not dropped', () => {
+  const { mergeFlags } = exportsCache
+  const text = 'AAA early problem. ' + 'filler '.repeat(1000) + 'late problem here. It\u2019s the end.'
+  const window = text.slice(-4000)
+  const merged = mergeFlags([{ quotedText: 'early problem' }, { quotedText: 'late problem here' }], [{ quotedText: "it's the end" }, { quotedText: 'never written' }], window, text)
+  assert.deepEqual(Array.from(merged, f => [f.quotedText, Boolean(f.unplaced)]), [['early problem', false], ["it's the end", false], ['never written', true]])
+  assert.equal(mergeFlags([{ quotedText: 'early problem' }], [], text, text).length, 0, 'a full check replaces everything')
 })

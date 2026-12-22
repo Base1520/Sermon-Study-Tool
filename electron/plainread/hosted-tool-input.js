@@ -1,7 +1,9 @@
 // Shared wire projection: retain only data the hosted prompts actually consume.
 // Keep truncation identical on both sides. The server validates the raw envelope
 // (including its byte cap and whitelist) before applying this projection.
-const { WATCHDOG_MAX_CHARS } = require('./watchdog-input.json')
+// WATCHDOG_MAX_CHARS bounds the automatic check, which the renderer windows to
+// the latest edit. WATCHDOG_FULL_MAX_CHARS bounds a manuscript sent whole.
+const { WATCHDOG_MAX_CHARS, WATCHDOG_FULL_MAX_CHARS } = require('./watchdog-input.json')
 const pick = (value, keys) => Object.fromEntries(keys.filter(k => value?.[k] !== undefined).map(k => [k, value[k]]))
 const map = (value, fn) => Array.isArray(value) ? value.map(fn) : []
 const outline = rows => map(rows, o => ({ ...pick(o, ['point', 'label']), sub: map(o.sub, s => pick(s, ['point', 'label'])) }))
@@ -41,7 +43,7 @@ function projectToolInput(tool, input) {
     case 'fetch-commentary': return pick(input, ['reference', 'passageText', 'mainTheme'])
     case 'get-cross-refs': return pick(input, ['reference', 'mainTheme', 'biblicalThemes'])
     case 'eisegesis-check': return {
-      manuscriptText: input.manuscriptText?.slice(0, WATCHDOG_MAX_CHARS),
+      manuscriptText: input.manuscriptText?.slice(0, WATCHDOG_FULL_MAX_CHARS),
       passageContext: { ...pick(input.passageContext, ['reference', 'mainTheme']), phrases: map(input.passageContext?.phrases?.slice(0, 8), p => ({ type: p.type, text: p.text?.slice(0, 80) })) },
     }
     case 'draft-sermon': {
@@ -68,4 +70,4 @@ function projectToolInput(tool, input) {
     default: throw new Error('Unknown hosted tool')
   }
 }
-module.exports = { projectToolInput, validateInputShape, validateAnalysis, WATCHDOG_MAX_CHARS }
+module.exports = { projectToolInput, validateInputShape, validateAnalysis, WATCHDOG_MAX_CHARS, WATCHDOG_FULL_MAX_CHARS }
